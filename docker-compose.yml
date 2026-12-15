@@ -1,0 +1,198 @@
+name: testhub
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://${POSTGRES_USER:-testhub}:${POSTGRES_PASSWORD:-testhub}@postgres:5432/${POSTGRES_DB:-testhub}?schema=public
+  REDIS_URL: redis://redis:6379
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+  STORAGE_DRIVER: local
+  STORAGE_DIR: /data/storage
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  INFRA_MAX_ATTEMPTS: ${INFRA_MAX_ATTEMPTS:-3}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-testhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-testhub}
+      POSTGRES_DB: ${POSTGRES_DB:-testhub}
+    ports: ['5432:5432']
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-testhub} -d ${POSTGRES_DB:-testhub}']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports: ['6379:6379']
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: { context: ., dockerfile: infrastructure/docker/app.Dockerfile, target: api }
+    image: testhub/api:latest
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      <<: *app-env
+      PORT: 3000
+      OUTBOUND_PROXY: http://egress-proxy:3128
+      RECORDER_SERVICE_URL: http://browser-sessions:3100
+      RECORDER_SERVICE_TOKEN: ${RECORDER_SERVICE_TOKEN}
+      RECORDER_TOKEN_SECRET: ${RECORDER_TOKEN_SECRET}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
+      SEED_ON_START: ${SEED_ON_START:-true}
+      SEED_PASSWORD: ${SEED_PASSWORD:-Passw0rd!}
+      SAMPLES_DIR: /app/samples
+    ports: ['3000:3000']
+    networks: [default, recorder]
+    volumes: [storage:/data/storage]
+
+  worker:
+    build: { context: ., dockerfile: infrastructure/docker/app.Dockerfile, target: worker }
+    image: testhub/worker:latest
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      runner-controller: { condition: service_started }
+      backend: { condition: service_healthy }
+    environment:
+      <<: *app-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      RUNNER_CONTROLLER_URL: http://runner-controller:4100
+      RUNNER_CONTROLLER_TOKEN: ${RUNNER_CONTROLLER_TOKEN}
+      RECORDER_SERVICE_TOKEN: ${RECORDER_SERVICE_TOKEN}
+      WORKSPACE_DIR: /workspaces
+      SANDBOX_EGRESS_PROXY: http://egress-proxy:3128
+      SANDBOX_NO_PROXY: demo,localhost,127.0.0.1
+    volumes:
+      - storage:/data/storage
+      - workspaces:/workspaces
+    stop_grace_period: 30s
+
+  # The only service with the Docker socket. It starts one hardened, throw-away container per run.
+  runner-controller:
+    build: { context: ., dockerfile: infrastructure/runners/controller/Dockerfile }
+    image: testhub/runner-controller:latest
+    restart: unless-stopped
+    environment:
+      RUNNER_CONTROLLER_TOKEN: ${RUNNER_CONTROLLER_TOKEN}
+      WORKSPACE_MODE: volume
+      WORKSPACE_VOLUME: testhub_workspaces
+      SANDBOX_NETWORK: testhub_sandbox
+      PLAYWRIGHT_RUNNER_IMAGE: testhub/runner-playwright:latest
+      NEWMAN_RUNNER_IMAGE: testhub/runner-newman:latest
+      K6_RUNNER_IMAGE: testhub/runner-k6:latest
+      SANDBOX_MEMORY_MB: ${SANDBOX_MEMORY_MB:-2048}
+      SANDBOX_CPUS: ${SANDBOX_CPUS:-2}
+      SANDBOX_PIDS: ${SANDBOX_PIDS:-1024}
+    volumes: ['/var/run/docker.sock:/var/run/docker.sock']
+    depends_on:
+      runner-playwright: { condition: service_completed_successfully }
+      runner-newman: { condition: service_completed_successfully }
+      runner-k6: { condition: service_completed_successfully }
+
+  # Sandboxes can only leave their internal network through this allowlisting proxy.
+  egress-proxy:
+    image: testhub/runner-controller:latest
+    restart: unless-stopped
+    user: node
+    command: ['node', 'dist/egress-proxy.js']
+    environment:
+      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-demo}
+      RECORDER_SERVICE_TOKEN: ${RECORDER_SERVICE_TOKEN}
+    networks: [default, sandbox, recorder]
+    depends_on: [runner-controller]
+
+  # Runner images (built by `docker compose up --build`, exit immediately; used by runner-controller).
+  runner-playwright:
+    build: { context: infrastructure/runners/playwright }
+    image: testhub/runner-playwright:latest
+    command: ['node', '-e', 'process.exit(0)']
+    restart: 'no'
+    network_mode: none
+  runner-newman:
+    build: { context: infrastructure/runners/newman }
+    image: testhub/runner-newman:latest
+    command: ['node', '-e', 'process.exit(0)']
+    restart: 'no'
+    network_mode: none
+
+  runner-k6:
+    build: { context: infrastructure/runners/k6 }
+    image: testhub/runner-k6:latest
+    command: ['/bin/sh', '-c', 'exit 0']
+    restart: 'no'
+    network_mode: none
+
+  browser-sessions:
+    build: { context: infrastructure/browser-sessions }
+    image: testhub/browser-sessions:latest
+    restart: unless-stopped
+    shm_size: 512m
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    environment:
+      RECORDER_SERVICE_TOKEN: ${RECORDER_SERVICE_TOKEN}
+      RECORDER_TOKEN_SECRET: ${RECORDER_TOKEN_SECRET}
+      RECORDER_EGRESS_PROXY: http://egress-proxy:3128
+    depends_on: [egress-proxy]
+    networks: [recorder]
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3100/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  # Demo web app + REST API used by the sample tests. Reachable from sandboxes as http://demo:4000.
+  demo:
+    build: { context: ., dockerfile: infrastructure/docker/app.Dockerfile, target: demo }
+    image: testhub/demo:latest
+    restart: unless-stopped
+    ports: ['4000:4000']
+    networks: [default, sandbox]
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  frontend:
+    build: { context: ., dockerfile: infrastructure/docker/app.Dockerfile, target: web }
+    image: testhub/web:latest
+    restart: unless-stopped
+    ports: ['5173:80']
+    depends_on: [backend]
+
+networks:
+  default:
+    name: testhub_default
+  sandbox:
+    name: testhub_sandbox
+    internal: true
+  recorder:
+    internal: true
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:
+  workspaces:
+    name: testhub_workspaces

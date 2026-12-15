@@ -1,0 +1,22 @@
+{
+  "name": "@testhub/worker",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch --env-file=../../.env src/main.ts",
+    "start": "node dist/main.js",
+    "test": "node --test dist/**/*.test.js"
+  },
+  "dependencies": {
+    "@testhub/database": "workspace:*",
+    "@testhub/shared-config": "workspace:*",
+    "@testhub/shared-types": "workspace:*",
+    "bullmq": "5.63.0",
+    "ioredis": "5.8.2",
+    "pino": "10.1.0"
+  },
+  "devDependencies": { "@types/node": "22.19.1", "tsx": "4.20.6" }
+}

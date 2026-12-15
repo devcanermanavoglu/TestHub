@@ -1,0 +1,30 @@
+{
+  "name": "testhub",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "pnpm -r --filter './packages/*' --filter './apps/*' run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "pnpm -r run test",
+    "db:generate": "pnpm --filter @testhub/database run generate",
+    "db:migrate": "pnpm --filter @testhub/database run migrate:deploy",
+    "db:migrate:dev": "pnpm --filter @testhub/database run migrate:dev",
+    "db:seed": "pnpm --filter @testhub/database run seed",
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "pnpm --filter @testhub/api run dev",
+    "dev:worker": "pnpm --filter @testhub/worker run dev",
+    "dev:web": "pnpm --filter @testhub/web run dev"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.1",
+    "eslint": "9.39.1",
+    "eslint-plugin-react-hooks": "5.2.0",
+    "globals": "16.5.0",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.46.4"
+  }
+}

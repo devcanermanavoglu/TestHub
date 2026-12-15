@@ -1,0 +1,28 @@
+{
+  "name": "@testhub/database",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "generate": "prisma generate",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "migrate:dev": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy",
+    "seed": "node dist/seed.js"
+  },
+  "prisma": {
+    "schema": "prisma/schema.prisma"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.0",
+    "@testhub/shared-types": "workspace:*",
+    "argon2": "0.44.0",
+    "prisma": "6.19.0",
+    "@testhub/shared-config": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1"
+  }
+}

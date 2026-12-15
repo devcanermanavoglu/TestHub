@@ -1,0 +1,991 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x", "linux-arm64-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Identity & access ─────────────────────────
+
+model User {
+  id                String    @id @default(uuid()) @db.Uuid
+  email             String    @unique
+  name              String
+  passwordHash      String
+  roleId            String    @db.Uuid
+  role              Role      @relation(fields: [roleId], references: [id])
+  isActive          Boolean   @default(true)
+  notificationPrefs Json      @default("{}")
+  lastLoginAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  sessions      Session[]
+  memberships   ProjectMember[]
+  ownedProjects Project[]         @relation("ProjectOwner")
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  executions    Execution[]       @relation("ExecutionTrigger")
+  ownedFiles    TestFile[]        @relation("FileOwner")
+  fileVersions  TestFileVersion[]
+  schedules     Schedule[]
+
+  @@index([roleId])
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash String
+  userAgent        String?
+  ip               String?
+  expiresAt        DateTime
+  lastUsedAt       DateTime  @default(now())
+  revokedAt        DateTime?
+  revokedReason    String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model Role {
+  id          String          @id @default(uuid()) @db.Uuid
+  key         String          @unique // ADMIN, PROJECT_MANAGER, TESTER, VIEWER
+  name        String
+  description String?
+  isSystem    Boolean         @default(true)
+  permissions Permission[]
+  users       User[]
+  members     ProjectMember[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+model Permission {
+  id          String @id @default(uuid()) @db.Uuid
+  key         String @unique
+  group       String
+  description String
+  roles       Role[]
+}
+
+// ───────────────────────── Projects ─────────────────────────
+
+model Project {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String    @unique
+  description String?
+  icon        String    @default("folder")
+  color       String    @default("#6366F1")
+  baseUrl     String?
+  ownerId     String    @db.Uuid
+  owner       User      @relation("ProjectOwner", fields: [ownerId], references: [id])
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  members          ProjectMember[]
+  repositories     TestRepository[]
+  collections      PostmanCollection[]
+  environments     Environment[]
+  suites           TestSuite[]
+  executions       Execution[]
+  schedules        Schedule[]
+  tags             Tag[]
+  /// Hosts this project's API imports, performance tests and recordings may target ("api.example.com", "*.example.com").
+  allowedHosts     String[]            @default([])
+  openApiSources   OpenApiSource[]
+  performanceTests PerformanceTest[]
+  recordings       Recording[]
+
+  @@index([deletedAt, isActive])
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  projectId String   @db.Uuid
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Optional project-level role override; falls back to the user's global role.
+  roleId    String?  @db.Uuid
+  role      Role?    @relation(fields: [roleId], references: [id])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model Tag {
+  id        String      @id @default(uuid()) @db.Uuid
+  projectId String      @db.Uuid
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  color     String      @default("#71717A")
+  files     TestFile[]
+  suites    TestSuite[]
+  createdAt DateTime    @default(now())
+
+  @@unique([projectId, name])
+}
+
+// ───────────────────────── Playwright ─────────────────────────
+
+enum DiscoveryStatus {
+  IDLE
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+model TestRepository {
+  id                 String          @id @default(uuid()) @db.Uuid
+  projectId          String          @db.Uuid
+  project            Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name               String
+  /// Monotonic revision; every content change bumps it. File versions record the revision they were created at.
+  revision           Int             @default(0)
+  hasConfig          Boolean         @default(false)
+  discoveryStatus    DiscoveryStatus @default(IDLE)
+  discoveryRevision  Int?
+  discoveryError     String?
+  dependencyWarnings Json            @default("[]")
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  deletedAt          DateTime?
+
+  files     TestFile[]
+  testCases TestCase[]
+
+  @@unique([projectId, name])
+}
+
+model TestFile {
+  id                String            @id @default(uuid()) @db.Uuid
+  repositoryId      String            @db.Uuid
+  repository        TestRepository    @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  /// Current path (denormalised from the latest version for querying).
+  path              String
+  isDirectory       Boolean           @default(false)
+  isTest            Boolean           @default(false)
+  description       String?
+  ownerId           String?           @db.Uuid
+  owner             User?             @relation("FileOwner", fields: [ownerId], references: [id])
+  currentVersion    Int               @default(0)
+  tags              Tag[]
+  versions          TestFileVersion[]
+  testCases         TestCase[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  deletedAt         DateTime?
+  /// Repository revision at which the file was deleted (snapshots older than this still include it).
+  deletedAtRevision Int?
+
+  @@index([repositoryId, deletedAt, path])
+}
+
+/// Immutable.
+model TestFileVersion {
+  id           String   @id @default(uuid()) @db.Uuid
+  fileId       String   @db.Uuid
+  file         TestFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  version      Int
+  repoRevision Int
+  path         String
+  sha256       String
+  size         Int
+  storageKey   String
+  message      String?
+  createdById  String?  @db.Uuid
+  createdBy    User?    @relation(fields: [createdById], references: [id])
+  createdAt    DateTime @default(now())
+
+  @@unique([fileId, version])
+  @@index([fileId, repoRevision])
+}
+
+model TestCase {
+  id           String            @id @default(uuid()) @db.Uuid
+  repositoryId String            @db.Uuid
+  repository   TestRepository    @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  fileId       String            @db.Uuid
+  file         TestFile          @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  /// Title path joined with " › " — stable identity of a test inside a file.
+  fullTitle    String
+  title        String
+  titlePath    String[]
+  line         Int
+  column       Int               @default(0)
+  tags         String[]
+  lastStatus   ExecutionStatus?
+  lastRunAt    DateTime?
+  versions     TestCaseVersion[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  deletedAt    DateTime?
+
+  @@unique([fileId, fullTitle])
+  @@index([repositoryId, deletedAt])
+}
+
+/// Immutable record of where a test case lived at a given repository revision (written on every discovery).
+model TestCaseVersion {
+  id           String   @id @default(uuid()) @db.Uuid
+  testCaseId   String   @db.Uuid
+  testCase     TestCase @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+  repoRevision Int
+  line         Int
+  path         String
+  createdAt    DateTime @default(now())
+
+  @@unique([testCaseId, repoRevision])
+}
+
+// ───────────────────────── Postman ─────────────────────────
+
+model PostmanCollection {
+  id               String                     @id @default(uuid()) @db.Uuid
+  projectId        String                     @db.Uuid
+  project          Project                    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name             String
+  description      String?
+  currentVersionId String?                    @db.Uuid
+  versions         PostmanCollectionVersion[]
+  requests         PostmanRequest[]
+  dataFiles        PostmanDataFile[]
+  createdById      String?                    @db.Uuid
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+  deletedAt        DateTime?
+
+  @@index([projectId, deletedAt])
+}
+
+/// Immutable.
+model PostmanCollectionVersion {
+  id           String            @id @default(uuid()) @db.Uuid
+  collectionId String            @db.Uuid
+  collection   PostmanCollection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  version      Int
+  storageKey   String
+  sha256       String
+  size         Int
+  createdById  String?           @db.Uuid
+  createdAt    DateTime          @default(now())
+  requests     PostmanRequest[]
+
+  @@unique([collectionId, version])
+}
+
+/// Flattened item tree of a collection version (folders and requests).
+model PostmanRequest {
+  id            String                   @id @default(uuid()) @db.Uuid
+  collectionId  String                   @db.Uuid
+  collection    PostmanCollection        @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  versionId     String                   @db.Uuid
+  version       PostmanCollectionVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  /// Stable id inside the collection JSON (Postman item id, or a generated path id).
+  itemId        String
+  parentItemId  String?
+  isFolder      Boolean
+  name          String
+  method        String?
+  url           String?
+  order         Int
+  folderPath    String[]
+  setsVariables String[]
+  usesVariables String[]
+  /// itemIds of requests whose scripts set variables this request uses.
+  dependsOn     String[]
+
+  @@unique([versionId, itemId])
+  @@index([collectionId, versionId])
+}
+
+model PostmanDataFile {
+  id           String            @id @default(uuid()) @db.Uuid
+  collectionId String            @db.Uuid
+  collection   PostmanCollection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  name         String
+  format       String // csv | json
+  storageKey   String
+  size         Int
+  createdAt    DateTime          @default(now())
+}
+
+// ───────────────────────── Environments ─────────────────────────
+
+model Environment {
+  id          String                @id @default(uuid()) @db.Uuid
+  projectId   String                @db.Uuid
+  project     Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  /// Protected environments (e.g. Production) need the executions:run-protected permission plus explicit confirmation.
+  isProtected Boolean               @default(false)
+  variables   EnvironmentVariable[]
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  deletedAt   DateTime?
+
+  @@unique([projectId, name])
+}
+
+model EnvironmentVariable {
+  id             String      @id @default(uuid()) @db.Uuid
+  environmentId  String      @db.Uuid
+  environment    Environment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  key            String
+  /// Plain value for non-secret variables; null for secrets.
+  value          String?
+  /// AES-256-GCM ciphertext (iv:tag:data, base64) for secrets.
+  encryptedValue String?
+  isSecret       Boolean     @default(false)
+  description    String?
+  createdById    String?     @db.Uuid
+  updatedById    String?     @db.Uuid
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@unique([environmentId, key])
+}
+
+// ───────────────────────── Suites ─────────────────────────
+
+enum SuiteMode {
+  SEQUENTIAL
+  PARALLEL
+}
+
+model TestSuite {
+  id            String             @id @default(uuid()) @db.Uuid
+  projectId     String             @db.Uuid
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  mode          SuiteMode          @default(SEQUENTIAL)
+  stopOnFailure Boolean            @default(false)
+  retryFailed   Int                @default(0)
+  environmentId String?            @db.Uuid
+  version       Int                @default(1)
+  items         TestSuiteItem[]
+  versions      TestSuiteVersion[]
+  tags          Tag[]
+  createdById   String?            @db.Uuid
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  deletedAt     DateTime?
+
+  @@index([projectId, deletedAt])
+}
+
+model TestSuiteItem {
+  id          String        @id @default(uuid()) @db.Uuid
+  suiteId     String        @db.Uuid
+  suite       TestSuite     @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  order       Int
+  kind        ExecutionKind
+  label       String
+  /// ExecutionTarget (see @testhub/shared-types) — what to run.
+  target      Json
+  /// Another item of the same suite that must finish (successfully) first.
+  dependsOnId String?       @db.Uuid
+  createdAt   DateTime      @default(now())
+
+  @@index([suiteId, order])
+}
+
+/// Immutable snapshot of a suite definition, written on every save.
+model TestSuiteVersion {
+  id          String    @id @default(uuid()) @db.Uuid
+  suiteId     String    @db.Uuid
+  suite       TestSuite @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  version     Int
+  snapshot    Json
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+
+  @@unique([suiteId, version])
+}
+
+// ───────────────────────── Executions ─────────────────────────
+
+/// POSTMAN = Newman runs (Postman collections and OpenAPI test cases); SUITE = parent of child executions.
+enum ExecutionKind {
+  PLAYWRIGHT
+  POSTMAN
+  SUITE
+  K6
+}
+
+enum ExecutionStatus {
+  PENDING
+  QUEUED
+  PREPARING
+  RUNNING
+  PASSED
+  FAILED
+  SKIPPED
+  CANCELLED
+  TIMEOUT
+  ERROR
+}
+
+enum TriggerType {
+  MANUAL
+  SCHEDULE
+  RERUN
+  SUITE
+}
+
+model Execution {
+  id                  String          @id @default(uuid()) @db.Uuid
+  runNumber           Int             @unique @default(autoincrement())
+  projectId           String          @db.Uuid
+  project             Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parentId            String?         @db.Uuid
+  parent              Execution?      @relation("ExecutionTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children            Execution[]     @relation("ExecutionTree")
+  kind                ExecutionKind
+  name                String
+  status              ExecutionStatus @default(PENDING)
+  triggerType         TriggerType     @default(MANUAL)
+  triggeredById       String?         @db.Uuid
+  triggeredBy         User?           @relation("ExecutionTrigger", fields: [triggeredById], references: [id])
+  scheduleId          String?         @db.Uuid
+  schedule            Schedule?       @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  suiteId             String?         @db.Uuid
+  suiteVersion        Int?
+  suiteItemId         String?         @db.Uuid
+  rerunOfId           String?         @db.Uuid
+  environmentId       String?         @db.Uuid
+  environmentName     String?
+  browser             String?
+  /// RunConfig (browser, workers, retries, timeout, artifacts policy...)
+  config              Json            @default("{}")
+  /// Resolved, immutable plan: exact repository revision / collection version and selection.
+  plan                Json            @default("{}")
+  repositoryId        String?         @db.Uuid
+  repoRevision        Int?
+  collectionId        String?         @db.Uuid
+  collectionVersionId String?         @db.Uuid
+  tags                String[]
+  total               Int             @default(0)
+  completed           Int             @default(0)
+  passed              Int             @default(0)
+  failed              Int             @default(0)
+  skipped             Int             @default(0)
+  flaky               Int             @default(0)
+  durationMs          Int?
+  workerId            String?
+  /// ASSERTION = tests failed; INFRASTRUCTURE = runner/sandbox failed; TIMEOUT; CANCELLED
+  failureCategory     String?
+  errorMessage        String?
+  currentTest         String?
+  cancelRequested     Boolean         @default(false)
+  infraAttempts       Int             @default(0)
+  queuedAt            DateTime?
+  startedAt           DateTime?
+  finishedAt          DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  items     ExecutionItem[]
+  logs      ExecutionLog[]
+  artifacts Artifact[]
+
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([status, createdAt])
+  @@index([parentId])
+  @@index([scheduleId, status])
+  @@index([triggeredById, createdAt])
+}
+
+model ExecutionItem {
+  id            String          @id @default(uuid()) @db.Uuid
+  executionId   String          @db.Uuid
+  execution     Execution       @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  kind          ExecutionKind
+  order         Int
+  name          String
+  titlePath     String[]
+  /// Playwright: test case + file version; Postman: request item id.
+  testCaseId    String?         @db.Uuid
+  fileVersionId String?         @db.Uuid
+  file          String?
+  line          Int?
+  projectName   String?
+  requestItemId String?
+  status        ExecutionStatus
+  durationMs    Int             @default(0)
+  retries       Int             @default(0)
+  isFlaky       Boolean         @default(false)
+  errorMessage  String?
+  errorStack    String?
+  errorLocation Json?
+  /// Newman: request/response details; Playwright: stdout/stderr.
+  details       Json            @default("{}")
+  createdAt     DateTime        @default(now())
+
+  attempts   ExecutionAttempt[]
+  assertions AssertionResult[]
+  artifacts  Artifact[]
+
+  @@index([executionId, order])
+  @@index([testCaseId, createdAt])
+  @@index([status, createdAt])
+}
+
+model ExecutionAttempt {
+  id           String          @id @default(uuid()) @db.Uuid
+  itemId       String          @db.Uuid
+  item         ExecutionItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  attempt      Int
+  status       ExecutionStatus
+  durationMs   Int             @default(0)
+  errorMessage String?
+  errorStack   String?
+  steps        Json            @default("[]")
+  stdout       String?
+  stderr       String?
+  startedAt    DateTime?
+
+  @@unique([itemId, attempt])
+}
+
+model ExecutionLog {
+  id          BigInt    @id @default(autoincrement())
+  executionId String    @db.Uuid
+  execution   Execution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  seq         Int
+  ts          DateTime  @default(now())
+  level       String    @default("info")
+  stream      String    @default("stdout")
+  message     String
+
+  @@unique([executionId, seq])
+  @@index([ts])
+}
+
+model AssertionResult {
+  id        String        @id @default(uuid()) @db.Uuid
+  itemId    String        @db.Uuid
+  item      ExecutionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  iteration Int           @default(0)
+  name      String
+  passed    Boolean
+  skipped   Boolean       @default(false)
+  message   String?
+
+  @@index([itemId])
+}
+
+model Artifact {
+  id          String         @id @default(uuid()) @db.Uuid
+  executionId String         @db.Uuid
+  execution   Execution      @relation(fields: [executionId], references: [id], onDelete: Cascade)
+  itemId      String?        @db.Uuid
+  item        ExecutionItem? @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  attempt     Int?
+  type        String // screenshot | video | trace | log | attachment
+  name        String
+  contentType String
+  size        Int
+  storageKey  String
+  createdAt   DateTime       @default(now())
+
+  @@index([executionId])
+  @@index([itemId])
+}
+
+// ───────────────────────── Scheduling ─────────────────────────
+
+enum OverlapPolicy {
+  SKIP
+  QUEUE
+  ALLOW
+}
+
+model Schedule {
+  id              String        @id @default(uuid()) @db.Uuid
+  projectId       String        @db.Uuid
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name            String
+  kind            ExecutionKind
+  /// ExecutionTarget
+  target          Json
+  environmentId   String?       @db.Uuid
+  config          Json          @default("{}")
+  cron            String
+  timezone        String        @default("Europe/Istanbul")
+  isActive        Boolean       @default(true)
+  overlapPolicy   OverlapPolicy @default(SKIP)
+  notifyOnFailure Boolean       @default(true)
+  notifyOnSuccess Boolean       @default(false)
+  lastRunAt       DateTime?
+  lastExecutionId String?       @db.Uuid
+  nextRunAt       DateTime?
+  createdById     String?       @db.Uuid
+  createdBy       User?         @relation(fields: [createdById], references: [id])
+  executions      Execution[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  deletedAt       DateTime?
+
+  @@index([projectId, deletedAt])
+}
+
+// ───────────────────────── Platform ─────────────────────────
+
+model Worker {
+  id              String   @id
+  hostname        String
+  concurrency     Int
+  runningJobs     Int      @default(0)
+  cpuUsage        Float    @default(0)
+  memoryUsage     Float    @default(0)
+  memoryTotal     Float    @default(0)
+  version         String?
+  startedAt       DateTime @default(now())
+  lastHeartbeatAt DateTime @default(now())
+  offlineNotified Boolean  @default(false)
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  message   String
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt(sort: Desc)])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @db.Uuid
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entityType String
+  entityId   String?
+  projectId  String?  @db.Uuid
+  metadata   Json     @default("{}")
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt(sort: Desc)])
+  @@index([entityType, entityId])
+  @@index([userId, createdAt])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// ───────────────────────── OpenAPI ─────────────────────────
+
+model OpenApiSource {
+  id               String    @id @default(uuid()) @db.Uuid
+  projectId        String    @db.Uuid
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name             String
+  /// URL | FILE | RAW
+  sourceType       String
+  url              String?
+  baseUrl          String?
+  currentVersionId String?   @db.Uuid
+  /// Postman collection the test cases are compiled into (runs and exports go through it).
+  collectionId     String?   @db.Uuid
+  createdById      String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  versions  OpenApiVersion[]
+  endpoints ApiEndpoint[]
+  testCases ApiTestCase[]
+  syncs     OpenApiSyncHistory[]
+
+  @@index([projectId, deletedAt])
+}
+
+/// Immutable normalized spec (stored in blob storage).
+model OpenApiVersion {
+  id            String        @id @default(uuid()) @db.Uuid
+  sourceId      String        @db.Uuid
+  source        OpenApiSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  version       Int
+  title         String
+  apiVersion    String
+  /// "2.0", "3.0.3", "3.1.0"
+  specVersion   String
+  storageKey    String
+  sha256        String
+  endpointCount Int
+  schemaCount   Int
+  createdById   String?       @db.Uuid
+  createdAt     DateTime      @default(now())
+  endpoints     ApiEndpoint[]
+
+  @@unique([sourceId, version])
+}
+
+model ApiEndpoint {
+  id          String         @id @default(uuid()) @db.Uuid
+  sourceId    String         @db.Uuid
+  source      OpenApiSource  @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  versionId   String         @db.Uuid
+  version     OpenApiVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  /// "GET /users/{id}" — stable across versions; test cases point at it.
+  key         String
+  operationId String?
+  method      String
+  path        String
+  summary     String?
+  description String?
+  tags        String[]
+  deprecated  Boolean        @default(false)
+  /// [{name,in,required,schema,example,description}]
+  parameters  Json           @default("[]")
+  /// {required, content: {mediaType: {schema, example}}}
+  requestBody Json?
+  /// {status: {description, content: {mediaType: {schema}}}}
+  responses   Json           @default("{}")
+  /// [{scheme: {type, scheme, in, name}}]
+  security    Json           @default("[]")
+  order       Int
+
+  @@unique([versionId, key])
+  @@index([sourceId, versionId])
+}
+
+/// Editable API test (generated or hand-written). Assertions/extractions are JSON trees.
+model ApiTestCase {
+  id               String        @id @default(uuid()) @db.Uuid
+  sourceId         String        @db.Uuid
+  source           OpenApiSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  endpointKey      String?
+  name             String
+  /// positive | negative | boundary | response | business | manual
+  category         String        @default("manual")
+  description      String?
+  order            Int
+  enabled          Boolean       @default(true)
+  /// {method, url, query[], headers[], auth, body}
+  request          Json
+  /// {logic: AND|OR, rules: [...]}
+  assertions       Json          @default("{\"logic\":\"AND\",\"rules\":[]}")
+  /// [{variable, from, path, secret}]
+  extractions      Json          @default("[]")
+  preRequestScript String?
+  testScript       String?
+  createdById      String?       @db.Uuid
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([sourceId, order])
+}
+
+model OpenApiSyncHistory {
+  id                  String        @id @default(uuid()) @db.Uuid
+  sourceId            String        @db.Uuid
+  source              OpenApiSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  fromVersion         Int
+  toVersion           Int?
+  /// PENDING | APPLIED | REJECTED
+  status              String        @default("PENDING")
+  candidateStorageKey String
+  diff                Json
+  createdById         String?       @db.Uuid
+  createdAt           DateTime      @default(now())
+  decidedAt           DateTime?
+
+  @@index([sourceId, createdAt(sort: Desc)])
+}
+
+// ───────────────────────── Performance (k6) ─────────────────────────
+
+model PerformanceTest {
+  id             String                   @id @default(uuid()) @db.Uuid
+  projectId      String                   @db.Uuid
+  project        Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  /// SMOKE | LOAD | STRESS | SPIKE | SOAK | BREAKPOINT
+  testType       String
+  /// BUILDER (visual config → generated script) | SCRIPT (uploaded / hand-written)
+  mode           String
+  currentVersion Int                      @default(1)
+  environmentId  String?                  @db.Uuid
+  createdById    String?                  @db.Uuid
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  deletedAt      DateTime?
+  versions       PerformanceTestVersion[]
+
+  @@index([projectId, deletedAt])
+}
+
+/// Immutable. `config` holds stages, scenarios, steps and thresholds (builder model); `script` is what k6 runs.
+model PerformanceTestVersion {
+  id          String          @id @default(uuid()) @db.Uuid
+  testId      String          @db.Uuid
+  test        PerformanceTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+  version     Int
+  config      Json
+  script      String
+  createdById String?         @db.Uuid
+  createdAt   DateTime        @default(now())
+
+  @@unique([testId, version])
+}
+
+/// Aggregated k6 samples (one row per execution per bucket, never per request).
+model PerformanceMetricBucket {
+  id           BigInt   @id @default(autoincrement())
+  executionId  String   @db.Uuid
+  ts           DateTime
+  bucketMs     Int
+  vus          Int
+  requests     Int
+  failed       Int
+  avg          Float
+  p50          Float
+  p90          Float
+  p95          Float
+  p99          Float
+  min          Float
+  max          Float
+  dataSent     BigInt
+  dataReceived BigInt
+  iterations   Int
+  checksPassed Int
+  checksFailed Int
+  statusCodes  Json     @default("{}")
+
+  @@index([executionId, ts])
+}
+
+model PerformanceSummary {
+  executionId       String   @id @db.Uuid
+  testId            String?  @db.Uuid
+  testVersion       Int?
+  /// Hash of stages/VUs/duration/target so comparisons can warn when configurations differ.
+  configFingerprint String
+  durationMs        Int
+  maxVus            Int
+  totalRequests     Int
+  failedRequests    Int
+  rps               Float
+  avg               Float
+  min               Float
+  med               Float
+  max               Float
+  p90               Float
+  p95               Float
+  p99               Float
+  dataSent          BigInt
+  dataReceived      BigInt
+  iterations        Int
+  /// {metric: {avg,min,med,max,p(90),p(95),p(99),count,rate}}
+  metrics           Json
+  /// [{metric, expression, passed}]
+  thresholds        Json
+  /// [{name, passes, fails}]
+  checks            Json
+  /// [{name, method, requests, failed, avg, p95, p99, min, max}]
+  endpoints         Json
+  statusCodes       Json
+  /// [{key, count, example}]
+  errors            Json
+  limitBreach       String?
+  createdAt         DateTime @default(now())
+
+  @@index([testId, createdAt])
+}
+
+// ───────────────────────── Recorder ─────────────────────────
+
+model Recording {
+  id            String             @id @default(uuid()) @db.Uuid
+  projectId     String             @db.Uuid
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  environmentId String?            @db.Uuid
+  startUrl      String
+  browser       String             @default("chromium")
+  /// {width, height}
+  viewport      Json
+  device        String?
+  locale        String             @default("en-US")
+  testFolder    String             @default("tests/recorded")
+  /// DRAFT | SAVED
+  status        String             @default("DRAFT")
+  /// structured steps (see shared-types recording.ts)
+  steps         Json               @default("[]")
+  /// [{name, source, value?, faker?}]
+  parameters    Json               @default("[]")
+  /// spec | pom | steps
+  outputFormat  String             @default("spec")
+  /// page object names, method names
+  outputOptions Json               @default("{}")
+  version       Int                @default(0)
+  repositoryId  String?            @db.Uuid
+  savedPath     String?
+  createdById   String?            @db.Uuid
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  deletedAt     DateTime?
+  versions      RecordingVersion[]
+  sessions      RecordingSession[]
+
+  @@index([projectId, deletedAt])
+}
+
+model RecordingVersion {
+  id          String    @id @default(uuid()) @db.Uuid
+  recordingId String    @db.Uuid
+  recording   Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  version     Int
+  steps       Json
+  parameters  Json
+  code        String
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+
+  @@unique([recordingId, version])
+}
+
+/// One live browser session (lives in the browser-sessions service; this row is for limits, audit and history).
+model RecordingSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  recordingId String    @db.Uuid
+  recording   Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  userId      String    @db.Uuid
+  /// ACTIVE | ENDED | EXPIRED | FAILED
+  status      String    @default("ACTIVE")
+  endReason   String?
+  startedAt   DateTime  @default(now())
+  endedAt     DateTime?
+
+  @@index([status])
+  @@index([userId, status])
+}

@@ -1,0 +1,10 @@
+{
+  "name": "testhub-playwright-runtime",
+  "private": true,
+  "description": "Dependency allowlist available to uploaded Playwright projects. Uploaded package.json files are never installed.",
+  "dependencies": {
+    "@playwright/test": "1.66.0",
+    "@faker-js/faker": "9.9.0",
+    "dotenv": "16.6.1"
+  }
+}

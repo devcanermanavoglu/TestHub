@@ -1,0 +1,30 @@
+name: testhub-dev
+
+services:
+  postgres:
+    ports: !override ['127.0.0.1:${DEV_POSTGRES_PORT:-15432}:5432']
+
+  browser-sessions:
+    ports: ['127.0.0.1:3100:3100']
+    networks: [default, recorder]
+
+  egress-proxy:
+    ports: ['127.0.0.1:3128:3128']
+
+  runner-controller:
+    environment:
+      WORKSPACE_MODE: bind
+      WORKSPACE_HOST_DIR: ${WORKSPACE_DIR:-${PWD}/.data/workspaces}
+      SANDBOX_NETWORK: testhub_dev_sandbox
+    ports: ['127.0.0.1:4100:4100']
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4100/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  default:
+    name: testhub_dev_default
+  sandbox:
+    name: testhub_dev_sandbox

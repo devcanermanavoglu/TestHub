@@ -1,0 +1,7 @@
+{
+  "name": "@testhub/demo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tiny demo web app + REST API used by the bundled sample Playwright tests and Postman collection.",
+  "scripts": { "start": "node server.js" }
+}

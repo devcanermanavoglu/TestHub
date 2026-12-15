@@ -1,0 +1,13 @@
+packages:
+  - apps/*
+  - packages/*
+  - infrastructure/runners/controller
+
+onlyBuiltDependencies:
+  - '@prisma/client'
+  - '@prisma/engines'
+  - prisma
+  - argon2
+  - esbuild
+  - '@nestjs/core'
+  - msgpackr-extract
