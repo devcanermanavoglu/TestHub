@@ -33,7 +33,7 @@ export default function LiveExecutions() {
           <Link to={`/executions/${e.id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">
             <span className="font-mono text-muted-foreground">#{e.runNumber}</span> {e.name}
           </Link>
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          <span className="hidden items-center sm:flex gap-1 text-xs text-muted-foreground">
             <ProjectDot color={e.project.color} /> {e.project.name}
           </span>
           {can('executions:run') && (
@@ -72,7 +72,7 @@ export default function LiveExecutions() {
       ) : !q.data?.length ? (
         <EmptyState icon={Activity} title="Nothing is running" description="Start a run from the Test Explorer, a suite, or Quick Run." />
       ) : (
-        <div className="space-y-6 p-6">
+        <div className="space-y-6 p-4 sm:p-6">
           <section className="space-y-2">
             <h2 className="text-sm font-medium">Running ({running.length})</h2>
             {running.map((e) => (

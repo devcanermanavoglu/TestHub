@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { AlertTriangle, Inbox, RotateCw } from 'lucide-react';
+import { Link } from 'react-router';
+import { AlertTriangle, FolderKanban, Inbox, RotateCw } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,10 +15,11 @@ import {
   Skeleton,
 } from '@testhub/ui';
 import { ApiError } from '@/lib/api';
+import { useT } from '@/lib/i18n';
 
 export function PageHeader({ title, description, actions, children }: { title: ReactNode; description?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 border-b border-border px-6 py-4">
+    <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="truncate text-lg font-semibold tracking-tight">{title}</h1>
@@ -43,17 +45,35 @@ export function EmptyState({ icon: Icon = Inbox, title, description, action }: {
   );
 }
 
+/** Shown by project-scoped pages when no project exists or is selected. */
+export function NoProjectState() {
+  const t = useT();
+  return (
+    <EmptyState
+      icon={FolderKanban}
+      title={t('Select a project first')}
+      description={t('Pick a project from the sidebar, or create your first one.')}
+      action={
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/projects">{t('Go to projects')}</Link>
+        </Button>
+      }
+    />
+  );
+}
+
 export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {
+  const t = useT();
   const msg = error instanceof ApiError ? error.message : error instanceof Error ? error.message : 'Something went wrong';
   const status = error instanceof ApiError ? error.status : null;
   return (
     <div role="alert" className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
       <AlertTriangle className="size-6 text-destructive" />
-      <p className="text-sm font-medium">{status === 404 ? 'Not found' : status === 403 ? 'You do not have access to this' : 'Could not load data'}</p>
+      <p className="text-sm font-medium">{t(status === 404 ? 'Not found' : status === 403 ? 'You do not have access to this' : 'Could not load data')}</p>
       <p className="max-w-md whitespace-pre-wrap text-sm text-muted-foreground">{msg}</p>
       {retry && (
         <Button variant="outline" size="sm" onClick={retry}>
-          <RotateCw /> Retry
+          <RotateCw /> {t('Retry')}
         </Button>
       )}
     </div>
@@ -61,8 +81,9 @@ export function ErrorState({ error, retry }: { error: unknown; retry?: () => voi
 }
 
 export function LoadingRows({ rows = 6, className }: { rows?: number; className?: string }) {
+  const t = useT();
   return (
-    <div className={cn('space-y-2 p-4', className)} aria-busy="true" aria-label="Loading">
+    <div className={cn('space-y-2 p-4', className)} aria-busy="true" aria-label={t('Loading')}>
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} className="h-7 w-full" style={{ opacity: 1 - i * 0.12 }} />
       ))}
@@ -76,7 +97,7 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = 'Confirm',
+  confirmLabel,
   destructive,
   typeToConfirm,
   onConfirm,
@@ -93,6 +114,7 @@ export function ConfirmDialog({
   loading?: boolean;
 }) {
   const [typed, setTyped] = useState('');
+  const t = useT();
   const ok = !typeToConfirm || typed === typeToConfirm;
   return (
     <AlertDialog
@@ -107,23 +129,22 @@ export function ConfirmDialog({
         {description && <AlertDialogDescription className="text-sm text-muted-foreground">{description}</AlertDialogDescription>}
         {typeToConfirm && (
           <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">
-              Type <span className="font-mono font-semibold text-foreground">{typeToConfirm}</span> to confirm
-            </p>
+            <p className="text-xs text-muted-foreground">{t('Type {0} to confirm', typeToConfirm)}</p>
             <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus aria-label="Confirmation text" />
           </div>
         )}
         <div className="flex justify-end gap-2">
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
           <AlertDialogAction
             disabled={!ok || loading}
             className={cn(buttonVariants({ variant: destructive ? 'destructive' : 'default' }))}
             onClick={(e) => {
               e.preventDefault();
-              void Promise.resolve(onConfirm()).then(() => onOpenChange(false));
+              // a rejected onConfirm keeps the dialog open; the caller's onError reports the failure
+              Promise.resolve(onConfirm()).then(() => onOpenChange(false), () => {});
             }}
           >
-            {confirmLabel}
+            {confirmLabel ?? t('Confirm')}
           </AlertDialogAction>
         </div>
       </AlertDialogContent>

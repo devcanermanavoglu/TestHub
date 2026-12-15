@@ -1,21 +1,22 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { FlaskConical, FolderKanban, History, Moon, Play, Webhook } from 'lucide-react';
+import { FlaskConical, FolderKanban, History, Languages, Moon, Play, Webhook } from 'lucide-react';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@testhub/ui';
 import { api, qs } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
+import { useT } from '@/lib/i18n';
 import { useCurrentProject } from '@/lib/queries';
 import type { ExecutionRow, Paginated, TestCase } from '@/lib/types';
 import { useUi } from '@/stores/ui';
 import { StatusIcon } from '../status';
-import { NAV } from './nav';
+import { NAV, useNavAllowed } from './nav';
 
 type TestHit = TestCase & { file: { id: string; path: string } };
 
 export function CommandPalette() {
-  const { commandOpen, setCommandOpen, setQuickRunOpen, setTheme, theme, setProject } = useUi();
-  const { can } = useAuth();
+  const { commandOpen, setCommandOpen, setQuickRunOpen, setTheme, theme, setProject, lang, setLang } = useUi();
+  const t = useT();
+  const allowed = useNavAllowed();
   const navigate = useNavigate();
   const { project, projects } = useCurrentProject();
   const [search, setSearch] = useState('');
@@ -53,15 +54,18 @@ export function CommandPalette() {
             <Play /> Quick run…
           </CommandItem>
           <CommandItem onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-            <Moon /> Toggle theme
+            <Moon /> {t('Toggle theme')}
+          </CommandItem>
+          <CommandItem value="language dil" onSelect={() => setLang(lang === 'tr' ? 'en' : 'tr')}>
+            <Languages /> {lang === 'tr' ? 'Switch to English' : 'Türkçe’ye geç'}
           </CommandItem>
         </CommandGroup>
         <CommandGroup heading="Pages">
           {NAV.flatMap((g) => g.items)
-            .filter((i) => !i.permission || can(i.permission))
+            .filter((i) => allowed(i.permission))
             .map((i) => (
-              <CommandItem key={i.to} value={`page ${i.label}`} onSelect={() => go(i.to)}>
-                <i.icon /> {i.label}
+              <CommandItem key={i.to} value={`page ${i.label} ${t(i.label)}`} onSelect={() => go(i.to)}>
+                <i.icon /> {t(i.label)}
               </CommandItem>
             ))}
         </CommandGroup>

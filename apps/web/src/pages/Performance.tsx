@@ -24,7 +24,9 @@ import {
   type PmCollection,
   type PmItem,
 } from '@testhub/shared-types';
-import { ErrorState, LoadingRows, PageHeader } from '@/components/common';
+import { Gauge } from 'lucide-react';
+import { EmptyState, ErrorState, LoadingRows, NoProjectState, PageHeader } from '@/components/common';
+import { useT } from '@/lib/i18n';
 import { api } from '@/lib/api';
 import { useAuth, useProjectCan } from '@/lib/auth';
 import { useCollections, useCurrentProject, useEnvironments, useProject } from '@/lib/queries';
@@ -1015,6 +1017,7 @@ function TestDetail({ test }: { test: Test }) {
 
 export default function Performance() {
   const { id } = useParams();
+  const t = useT();
   const { project } = useCurrentProject();
   const projectInfo = useProject(project?.id);
   const can = useProjectCan(projectInfo.data?.myPermissions);
@@ -1064,10 +1067,21 @@ export default function Performance() {
         {tests.error && <ErrorState error={tests.error} retry={() => tests.refetch()} />}
         {tests.isLoading && <LoadingRows />}
         {!project ? (
-          <p className="text-sm text-muted-foreground">Select a project.</p>
+          <NoProjectState />
         ) : (
           tests.data?.length === 0 && (
-            <p className="text-sm text-muted-foreground">No performance tests in this project.</p>
+            <EmptyState
+              icon={Gauge}
+              title={t('No performance tests yet')}
+              description={t('Build a k6 load test from scratch or from an API collection.')}
+              action={
+                can('tests:write') && (
+                  <Button asChild>
+                    <Link to="/performance/new">{t('New performance test')}</Link>
+                  </Button>
+                )
+              }
+            />
           )
         )}
         {tests.data?.map((item) => (

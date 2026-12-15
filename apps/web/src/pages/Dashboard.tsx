@@ -9,6 +9,7 @@ import { ago, duration, pct } from '@/lib/format';
 import { useProjects } from '@/lib/queries';
 import { EmptyState, ErrorState, LoadingRows, PageHeader, ProjectDot, Stat } from '@/components/common';
 import { axis, C, ChartCard, dayLabel, tooltipStyle } from '@/components/charts';
+import { Onboarding } from '@/components/Onboarding';
 import { KindBadge, StatusBadge, StatusIcon } from '@/components/status';
 
 interface Summary {
@@ -86,10 +87,13 @@ export default function Dashboard() {
           </>
         }
       />
+      <div className="px-4 pt-4 empty:hidden sm:px-6">
+        <Onboarding />
+      </div>
       {q.isLoading && <LoadingRows rows={10} />}
       {q.error && <ErrorState error={q.error} retry={() => q.refetch()} />}
       {d && (
-        <div className="space-y-4 p-6">
+        <div className="space-y-4 p-4 sm:p-6">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
             <Stat label="Projects" value={d.stats.projects} />
             <Stat label="Test cases" value={d.stats.testCases} hint={`${d.stats.uiTestCases} UI · ${d.stats.apiRequests} API`} />

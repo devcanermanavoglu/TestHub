@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { AuthProvider, useAuth } from './lib/auth';
 import { AppLayout } from './components/layout/AppLayout';
 import { LoadingRows } from './components/common';
+import { useT } from './lib/i18n';
 import { LoginPage } from './pages/Login';
 
 const OpenApi = lazy(() => import('./pages/OpenApi'));
@@ -42,17 +43,19 @@ function Protected() {
 
 function RequirePermission({ permission, children }: { permission: string; children: React.ReactNode }) {
   const { can } = useAuth();
+  const t = useT();
   if (!can(permission))
     return (
       <div role="alert" className="p-10 text-center text-sm text-muted-foreground">
-        You do not have permission to view this page.
+        {t('You do not have permission to view this page.')}
       </div>
     );
   return <>{children}</>;
 }
 
 function NotFound() {
-  return <div className="p-10 text-center text-sm text-muted-foreground">Page not found.</div>;
+  const t = useT();
+  return <div className="p-10 text-center text-sm text-muted-foreground">{t('Page not found.')}</div>;
 }
 
 export function App() {

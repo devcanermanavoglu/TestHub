@@ -1,7 +1,9 @@
 import { Suspense, useEffect, useRef } from 'react';
-import { Outlet, useNavigate } from 'react-router';
+import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { WS } from '@testhub/shared-types';
+import { useDocumentLang, useT } from '@/lib/i18n';
+import { useCurrentProject } from '@/lib/queries';
 import { getSocket } from '@/lib/socket';
 import { useUi } from '@/stores/ui';
 import { LoadingRows } from '../common';
@@ -70,15 +72,84 @@ function useExecutionInvalidation() {
   }, [qc]);
 }
 
+/** Pages whose content belongs to the selected project: they carry `?project=<slug>` so links and reloads keep the project. */
+const PROJECT_SCOPED = ['/tests', '/postman', '/openapi', '/test-data', '/performance', '/recorder', '/suites', '/environments', '/schedules'];
+
+function useProjectInUrl() {
+  const { pathname } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const { project, projects, setProject } = useCurrentProject();
+  const slug = params.get('project');
+  // list pages only: a detail page (/openapi/:id) may show another project's item, so it must not stamp the sidebar project on its link
+  const scoped = PROJECT_SCOPED.includes(pathname);
+  // last slug both sides agreed on: tells a URL change (link, back button) from a sidebar switch
+  const synced = useRef<string | null>(null);
+  useEffect(() => {
+    if (!project) return;
+    if (!scoped) {
+      // track switches made on other pages, so a later link to the old project still reads as a URL change
+      synced.current = project.slug;
+      return;
+    }
+    if (slug && slug !== synced.current) {
+      synced.current = slug;
+      const target = projects.find((p) => p.slug === slug);
+      if (target && target.id !== project.id) {
+        setProject(target.id);
+        return;
+      }
+    }
+    if (slug !== project.slug) {
+      synced.current = project.slug;
+      setParams(
+        (prev) => {
+          prev.set('project', project.slug);
+          return prev;
+        },
+        { replace: true },
+      );
+    }
+  }, [scoped, slug, project, projects, setProject, setParams]);
+}
+
+/** Small screens: the sidebar becomes a drawer that closes on navigation and Escape. */
+function MobileNav() {
+  const { mobileNavOpen, setMobileNavOpen } = useUi();
+  const { pathname } = useLocation();
+  const t = useT();
+  useEffect(() => setMobileNavOpen(false), [pathname, setMobileNavOpen]);
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMobileNavOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileNavOpen, setMobileNavOpen]);
+  if (!mobileNavOpen) return null;
+  return (
+    <div className="fixed inset-0 z-40 flex md:hidden" role="dialog" aria-modal="true" aria-label={t('Main navigation')}>
+      <div className="h-full">
+        <Sidebar mobile />
+      </div>
+      <button type="button" className="flex-1 bg-black/50" aria-label={t('Close menu')} onClick={() => setMobileNavOpen(false)} />
+    </div>
+  );
+}
+
 export function AppLayout() {
   useShortcuts();
   useExecutionInvalidation();
+  useProjectInUrl();
+  useDocumentLang();
+  const t = useT();
   return (
     <div className="flex h-full">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-1 focus:text-primary-foreground">
-        Skip to content
+        {t('Skip to content')}
       </a>
-      <Sidebar />
+      <div className="hidden md:flex">
+        <Sidebar />
+      </div>
+      <MobileNav />
       <div className="flex min-w-0 flex-1 flex-col">
         <Header />
         <main id="main" className="min-h-0 flex-1 overflow-y-auto">

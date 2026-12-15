@@ -32,6 +32,9 @@ export class ProjectsService {
     const testCounts = await this.prisma.$queryRaw<{ projectId: string; n: bigint }[]>`
       SELECT r."projectId", count(tc.id) AS n FROM "TestCase" tc JOIN "TestRepository" r ON r.id = tc."repositoryId"
       WHERE tc."deletedAt" IS NULL GROUP BY r."projectId"`;
+    // all-time, unlike the 30-day stats: drives the dashboard's "run your first test" onboarding step
+    const ran = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT p.id FROM "Project" p WHERE EXISTS (SELECT 1 FROM "Execution" e WHERE e."projectId" = p.id)`;
     return projects.map((p) => {
       const s = stats.find((x) => x.projectId === p.id);
       return {
@@ -40,6 +43,7 @@ export class ProjectsService {
         executions30d: Number(s?.total ?? 0),
         successRate: s && Number(s.total) ? Math.round((Number(s.passed) / Number(s.total)) * 1000) / 10 : null,
         lastExecutionAt: s?.last ?? null,
+        hasExecutions: ran.some((x) => x.id === p.id),
       };
     });
   }

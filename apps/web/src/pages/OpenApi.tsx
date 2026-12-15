@@ -26,7 +26,9 @@ import {
   type OaEndpoint,
   type SpecDiff,
 } from '@testhub/shared-types';
-import { ErrorState, LoadingRows, PageHeader } from '@/components/common';
+import { FileCode } from 'lucide-react';
+import { ConfirmDialog, EmptyState, ErrorState, LoadingRows, NoProjectState, PageHeader } from '@/components/common';
+import { useT } from '@/lib/i18n';
 import { api, apiUrl } from '@/lib/api';
 import { useProjectCan } from '@/lib/auth';
 import { useCurrentProject, useEnvironments, useProject } from '@/lib/queries';
@@ -581,6 +583,8 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
   const [envId, setEnvId] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [protectedConfirmed, setProtectedConfirmed] = useState(false);
+  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
+  const t = useT();
   const environments = useEnvironments(projectId);
   const project = useProject(projectId);
   const can = useProjectCan(project.data?.myPermissions);
@@ -628,6 +632,16 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
   });
   return (
     <>
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(open) => !open && setToDelete(null)}
+        title={t('Delete test case?')}
+        description={toDelete && t('{0} will be deleted. This cannot be undone.', toDelete.name)}
+        destructive
+        confirmLabel={t('Delete')}
+        loading={remove.isPending}
+        onConfirm={() => toDelete && remove.mutateAsync(toDelete.id)}
+      />
       <PageHeader
         title={source.name}
         description={`OpenAPI source · version ${source.version?.version ?? 1}`}
@@ -782,7 +796,7 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
                         size="sm"
                         variant="ghost"
                         onClick={() => {
-                          if (window.confirm(`Delete ${item.name}?`)) remove.mutate(item.id);
+                          setToDelete({ id: item.id, name: item.name });
                         }}
                       >
                         Delete
@@ -886,6 +900,8 @@ export default function OpenApi() {
   const projectDetail = useProject(project?.id);
   const can = useProjectCan(projectDetail.data?.myPermissions);
   const [importing, setImporting] = useState(false);
+  const [toDelete, setToDelete] = useState<SourceRow | null>(null);
+  const t = useT();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const remove = useMutation({
@@ -913,17 +929,30 @@ export default function OpenApi() {
         title="Swagger / OpenAPI"
         actions={
           project &&
-          can('tests:write') && <Button onClick={() => setImporting(true)}>Import specification</Button>
+          can('tests:write') && <Button onClick={() => setImporting(true)}>{t('Import specification')}</Button>
         }
       />
+      <ConfirmDialog
+        open={!!toDelete}
+        onOpenChange={(open) => !open && setToDelete(null)}
+        title={t('Delete specification?')}
+        description={toDelete && t('{0} and its {1} tests will be deleted. This cannot be undone.', toDelete.name, toDelete.testCaseCount)}
+        destructive
+        confirmLabel={t('Delete')}
+        loading={remove.isPending}
+        onConfirm={() => toDelete && remove.mutateAsync(toDelete.id)}
+      />
       <div className="space-y-3 p-6">
-        {!project && (
-          <p className="text-sm text-muted-foreground">Select a project to browse API specifications.</p>
-        )}
+        {!project && <NoProjectState />}
         {list.isLoading && <LoadingRows />}
         {list.error && <ErrorState error={list.error} retry={() => list.refetch()} />}
         {list.data?.length === 0 && (
-          <p className="text-sm text-muted-foreground">No API specifications in this project.</p>
+          <EmptyState
+            icon={FileCode}
+            title={t('No API specifications yet')}
+            description={t('Import a Swagger or OpenAPI spec to generate API tests.')}
+            action={can('tests:write') && <Button onClick={() => setImporting(true)}>{t('Import specification')}</Button>}
+          />
         )}
         {list.data?.map((row) => (
           <div className="flex items-center rounded border bg-card hover:bg-accent" key={row.id}>
@@ -939,10 +968,7 @@ export default function OpenApi() {
                 size="sm"
                 className="mr-3"
                 disabled={remove.isPending}
-                onClick={() => {
-                  if (window.confirm(`Delete ${row.name} and its ${row.testCaseCount} tests?`))
-                    remove.mutate(row.id);
-                }}
+                onClick={() => setToDelete(row)}
               >
                 Delete
               </Button>

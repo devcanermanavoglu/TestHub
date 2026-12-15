@@ -43,6 +43,7 @@ export interface Project {
   executions30d?: number;
   successRate?: number | null;
   lastExecutionAt?: string | null;
+  hasExecutions?: boolean;
   myPermissions?: string[];
 }
 

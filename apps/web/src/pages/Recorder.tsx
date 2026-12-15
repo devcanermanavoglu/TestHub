@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Video } from 'lucide-react';
 import { Button, Card, CardContent, Input, Textarea, toast } from '@testhub/ui';
 import {
   ASSERT_TYPES,
@@ -11,7 +11,8 @@ import {
   type RecParam,
   type RecStep,
 } from '@testhub/shared-types';
-import { ErrorState, LoadingRows, PageHeader } from '@/components/common';
+import { EmptyState, ErrorState, LoadingRows, NoProjectState, PageHeader } from '@/components/common';
+import { useT } from '@/lib/i18n';
 import { api, apiUrl } from '@/lib/api';
 import { useProjectCan } from '@/lib/auth';
 import { useCurrentProject, useProject, useRepositories } from '@/lib/queries';
@@ -606,6 +607,7 @@ function RecordingEditor({ recording }: { recording: Row }) {
 
 export default function Recorder() {
   const { id } = useParams();
+  const t = useT();
   const { project } = useCurrentProject();
   const projectInfo = useProject(project?.id);
   const can = useProjectCan(projectInfo.data?.myPermissions);
@@ -694,7 +696,10 @@ export default function Recorder() {
         )}
         {list.isLoading && <LoadingRows />}
         {list.error && <ErrorState error={list.error} retry={() => list.refetch()} />}
-        {!project && <p className="text-sm text-muted-foreground">Select a project.</p>}
+        {!project && <NoProjectState />}
+        {list.data?.length === 0 && (
+          <EmptyState icon={Video} title={t('No recordings yet')} description={can('tests:write') ? t('Record a browser session above to generate a Playwright test.') : undefined} />
+        )}
         {list.data?.map((row) => (
           <Link
             className="block rounded border bg-card p-4 hover:bg-accent"
