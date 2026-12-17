@@ -17,6 +17,7 @@ const TR: Record<string, string> = {
   'Playwright Tests': 'Playwright Testleri',
   'Postman Collections': 'Postman Koleksiyonları',
   'Swagger / OpenAPI': 'Swagger / OpenAPI',
+  'AI Test Studio': 'AI Test Stüdyosu',
   Performance: 'Performans',
   Recorder: 'Kaydedici',
   'Test Data': 'Test Verisi',

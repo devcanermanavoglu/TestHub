@@ -1,7 +1,16 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router';
 import { ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, FlaskRound, X } from 'lucide-react';
-import { cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Tooltip } from '@testhub/ui';
+import {
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Tooltip,
+} from '@testhub/ui';
 import { useT } from '@/lib/i18n';
 import { useCurrentProject } from '@/lib/queries';
 import { useUi } from '@/stores/ui';
@@ -19,16 +28,29 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
   return (
     <aside
-      className={cn('flex h-full shrink-0 flex-col border-r border-border bg-sidebar/80 backdrop-blur-xl transition-[width] duration-150', collapsed ? 'w-14' : 'w-60')}
+      className={cn(
+        'flex h-full shrink-0 flex-col border-r border-border bg-sidebar/80 backdrop-blur-xl transition-[width] duration-150',
+        collapsed ? 'w-14' : 'w-60',
+      )}
       aria-label={t('Main navigation')}
     >
-      <div className={cn('flex h-12 items-center gap-2 border-b border-border px-3', collapsed && 'justify-center px-0')}>
+      <div
+        className={cn(
+          'flex h-12 items-center gap-2 border-b border-border px-3',
+          collapsed && 'justify-center px-0',
+        )}
+      >
         <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground th-logo">
           <FlaskRound className="size-4" />
         </div>
         {!collapsed && <span className="text-sm font-semibold tracking-tight">TestHub</span>}
         {mobile && (
-          <button type="button" onClick={() => setMobileNavOpen(false)} aria-label={t('Close menu')} className="ml-auto rounded p-1 text-muted-foreground hover:text-foreground">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            aria-label={t('Close menu')}
+            className="ml-auto rounded p-1 text-muted-foreground hover:text-foreground"
+          >
             <X className="size-4" />
           </button>
         )}
@@ -75,7 +97,23 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           const expanded = collapsed || !hiddenGroups.includes(g.group);
           return (
             <div key={g.group} className="mt-3 first:mt-1">
-              {!collapsed && g.group && <button type="button" aria-expanded={expanded} onClick={() => setHiddenGroups((groups) => groups.includes(g.group) ? groups.filter((name) => name !== g.group) : [...groups, g.group])} className="flex w-full items-center justify-between px-2 pb-1 text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground">{t(g.group)}<ChevronDown className={cn('size-3', !expanded && '-rotate-90')} /></button>}
+              {!collapsed && g.group && (
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() =>
+                    setHiddenGroups((groups) =>
+                      groups.includes(g.group)
+                        ? groups.filter((name) => name !== g.group)
+                        : [...groups, g.group],
+                    )
+                  }
+                  className="flex w-full items-center justify-between px-2 pb-1 text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                >
+                  {t(g.group)}
+                  <ChevronDown className={cn('size-3', !expanded && '-rotate-90')} />
+                </button>
+              )}
               <ul hidden={!expanded} className="space-y-px">
                 {items.map((i) => (
                   <li key={i.to}>
@@ -94,6 +132,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                       >
                         <i.icon className="size-4 shrink-0" />
                         {!collapsed && <span className="truncate">{t(i.label)}</span>}
+                        {!collapsed && i.badge && (
+                          <span className="ml-auto rounded bg-primary/15 px-1.5 py-px text-[10px] font-semibold text-primary">
+                            {i.badge}
+                          </span>
+                        )}
                       </NavLink>
                     </Tooltip>
                   </li>
@@ -104,13 +147,21 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
         })}
       </nav>
 
-      {!mobile && <button
-        onClick={toggleSidebar}
-        className="flex h-9 items-center gap-2 border-t border-border px-4 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={t(collapsed ? 'Expand sidebar' : 'Collapse sidebar')}
-      >
-        {collapsed ? <ChevronsRight className="mx-auto size-4" /> : <><ChevronsLeft className="size-4" /> {t('Collapse')} <span className="ml-auto font-mono">[</span></>}
-      </button>}
+      {!mobile && (
+        <button
+          onClick={toggleSidebar}
+          className="flex h-9 items-center gap-2 border-t border-border px-4 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={t(collapsed ? 'Expand sidebar' : 'Collapse sidebar')}
+        >
+          {collapsed ? (
+            <ChevronsRight className="mx-auto size-4" />
+          ) : (
+            <>
+              <ChevronsLeft className="size-4" /> {t('Collapse')} <span className="ml-auto font-mono">[</span>
+            </>
+          )}
+        </button>
+      )}
     </aside>
   );
 }

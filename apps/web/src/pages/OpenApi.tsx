@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button,
@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  cn,
   Textarea,
   toast,
 } from '@testhub/ui';
@@ -26,8 +27,9 @@ import {
   type OaEndpoint,
   type SpecDiff,
 } from '@testhub/shared-types';
-import { FileCode, Sparkles } from 'lucide-react';
-import { AiEdgeCasesDialog, useAiJobs, useAiStatus } from '@/components/ai/AiEdgeCasesDialog';
+import { ChevronRight, FileCode } from 'lucide-react';
+import { ExpectedStatus, TestCaseDetail } from '@/components/api/TestCaseDetail';
+import { MethodBadge } from '@/components/status';
 import {
   ConfirmDialog,
   EmptyState,
@@ -586,11 +588,7 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
   const [filter, setFilter] = useState('');
   const [key, setKey] = useState('');
   const [build, setBuild] = useState<ApiTestCaseInput | null>(null);
-  const [dialog, setDialog] = useState<'generate' | 'ai' | 'sync' | 'run' | null>(null);
-  const ai = useAiStatus();
-  const aiJobs = useAiJobs(source.id);
-  const [search, setSearch] = useSearchParams();
-  const aiJob = search.get('aiJob') ?? undefined;
+  const [dialog, setDialog] = useState<'generate' | 'sync' | 'run' | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [envId, setEnvId] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -613,6 +611,20 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
     setDialog(null);
   };
   const endpoint = source.endpoints.find((item) => item.key === key) ?? source.endpoints[0];
+  const PAGE = 20;
+  const [caseQuery, setCaseQuery] = useState('');
+  const [caseCat, setCaseCat] = useState('all');
+  const [casePage, setCasePage] = useState(0);
+  const [openCase, setOpenCase] = useState<string | null>(null);
+  const filteredCases = source.testCases
+    .map((item, index) => ({ item, index }))
+    .filter(
+      ({ item }) =>
+        (caseCat === 'all' || item.category === caseCat) &&
+        `${item.name} ${item.endpointKey ?? ''}`.toLowerCase().includes(caseQuery.toLowerCase()),
+    );
+  const pageCount = Math.ceil(filteredCases.length / PAGE);
+  const pageCases = filteredCases.slice(casePage * PAGE, (casePage + 1) * PAGE);
   const tests = source.testCases.filter(
     (item) => item.enabled !== false && (!selected.length || selected.includes(item.id)),
   );
@@ -670,16 +682,6 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
             {canWrite && (
               <Button variant="outline" onClick={() => setDialog('generate')}>
                 Generate tests
-              </Button>
-            )}
-            {canWrite && ai.data?.configured && (
-              <Button variant="outline" onClick={() => setDialog('ai')}>
-                <Sparkles /> AI edge cases
-                {!!aiJobs.data?.length && (
-                  <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
-                    {aiJobs.data.some((j) => j.status === 'running') ? '…' : aiJobs.data.length}
-                  </span>
-                )}
               </Button>
             )}
             {can('executions:run') && (
@@ -779,54 +781,156 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
                   Generate tests or build a request to add a test case.
                 </p>
               )}
-              {source.testCases.map((item, index) => (
-                <div key={item.id} className="flex flex-wrap items-center gap-2 rounded border p-2 text-sm">
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${item.name}`}
-                    disabled={item.enabled === false}
-                    checked={selected.includes(item.id)}
-                    onChange={(e) =>
-                      setSelected((ids) =>
-                        e.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id),
-                      )
-                    }
+              {source.testCases.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    className="h-8 max-w-xs"
+                    placeholder="Search test cases"
+                    value={caseQuery}
+                    onChange={(e) => {
+                      setCaseQuery(e.target.value);
+                      setCasePage(0);
+                    }}
                   />
-                  <span className="flex-1">
-                    {item.name}
-                    {item.orphaned ? ' · Endpoint removed' : ''}
-                  </span>
-                  <span className="text-muted-foreground">{item.category}</span>
-                  {canWrite && (
-                    <>
-                      <Button size="sm" variant="ghost" onClick={() => setBuild(item)}>
-                        Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={index === 0 || reorder.isPending}
-                        onClick={() => {
-                          const ids = source.testCases.map((test) => test.id);
-                          [ids[index - 1], ids[index]] = [ids[index]!, ids[index - 1]!];
-                          reorder.mutate(ids);
-                        }}
-                      >
-                        Move up
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setToDelete({ id: item.id, name: item.name });
-                        }}
-                      >
-                        Delete
-                      </Button>
-                    </>
-                  )}
+                  {['all', ...new Set(source.testCases.map((c) => c.category))].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setCaseCat(cat);
+                        setCasePage(0);
+                      }}
+                      className={cn(
+                        'rounded-full border px-2.5 py-0.5 text-xs',
+                        caseCat === cat
+                          ? 'border-primary bg-primary/15 text-primary'
+                          : 'border-border text-muted-foreground hover:bg-accent',
+                      )}
+                    >
+                      {cat}{' '}
+                      {cat === 'all'
+                        ? source.testCases.length
+                        : source.testCases.filter((c) => c.category === cat).length}
+                    </button>
+                  ))}
                 </div>
-              ))}
+              )}
+              <ul className="divide-y divide-border rounded-md border border-border">
+                {pageCases.map(({ item, index }) => {
+                  const open = openCase === item.id;
+                  const [method, ...rest] = (item.endpointKey ?? item.request.method).split(' ');
+                  return (
+                    <li key={item.id} className={cn(open && 'bg-muted/30')}>
+                      <div className="flex items-center gap-2 px-2 py-1.5 text-sm">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${item.name}`}
+                          disabled={item.enabled === false}
+                          checked={selected.includes(item.id)}
+                          onChange={(e) =>
+                            setSelected((ids) =>
+                              e.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id),
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          onClick={() => setOpenCase(open ? null : item.id)}
+                        >
+                          <ChevronRight
+                            className={cn(
+                              'size-3.5 shrink-0 text-muted-foreground transition-transform',
+                              open && 'rotate-90',
+                            )}
+                          />
+                          <MethodBadge method={method ?? null} />
+                          <span className="hidden shrink-0 font-mono text-xs text-muted-foreground md:inline">
+                            {rest.join(' ')}
+                          </span>
+                          <span className="truncate">
+                            {item.name.replace(/^.* – /, '')}
+                            {item.orphaned ? ' · Endpoint removed' : ''}
+                          </span>
+                        </button>
+                        <ExpectedStatus c={item} />
+                        <span className="w-16 text-right text-xs text-muted-foreground">{item.category}</span>
+                        {canWrite && (
+                          <>
+                            <Button size="sm" variant="ghost" onClick={() => setBuild(item)}>
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={index === 0 || reorder.isPending}
+                              onClick={() => {
+                                const ids = source.testCases.map((test) => test.id);
+                                [ids[index - 1], ids[index]] = [ids[index]!, ids[index - 1]!];
+                                reorder.mutate(ids);
+                              }}
+                            >
+                              Move up
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setToDelete({ id: item.id, name: item.name })}
+                            >
+                              Delete
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                      {open && (
+                        <div className="border-t border-border px-9 py-3">
+                          <TestCaseDetail c={item} />
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+                {!pageCases.length && source.testCases.length > 0 && (
+                  <li className="p-4 text-center text-sm text-muted-foreground">No test case matches.</li>
+                )}
+              </ul>
+              {pageCount > 1 && (
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>
+                    {casePage * PAGE + 1}–{Math.min((casePage + 1) * PAGE, filteredCases.length)} of{' '}
+                    {filteredCases.length}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={casePage === 0}
+                      onClick={() => setCasePage((p) => p - 1)}
+                    >
+                      Previous
+                    </Button>
+                    {Array.from({ length: pageCount }, (_, p) => (
+                      <Button
+                        key={p}
+                        size="sm"
+                        variant={p === casePage ? 'default' : 'ghost'}
+                        onClick={() => setCasePage(p)}
+                      >
+                        {p + 1}
+                      </Button>
+                    ))}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={casePage >= pageCount - 1}
+                      onClick={() => setCasePage((p) => p + 1)}
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
               <div className="flex gap-3 text-sm">
                 {['postman', 'json', 'openapi'].map((format) => (
                   <a key={format} className="underline" href={apiUrl(base + '/export?format=' + format)}>
@@ -851,20 +955,6 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
       )}
       {dialog === 'generate' && (
         <GenerateDialog source={source} endpoint={endpoint} close={() => setDialog(null)} onSaved={done} />
-      )}
-      {(dialog === 'ai' || aiJob) && (
-        <AiEdgeCasesDialog
-          key={aiJob ?? 'new'}
-          sourceId={source.id}
-          endpoints={source.endpoints}
-          initial={endpoint?.key}
-          jobId={aiJob}
-          close={() => {
-            setDialog(null);
-            if (aiJob) setSearch({}, { replace: true });
-          }}
-          onSaved={done}
-        />
       )}
       {dialog === 'sync' && <SyncDialog source={source} close={() => setDialog(null)} onSaved={done} />}
       {dialog === 'run' && (
