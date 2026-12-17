@@ -760,9 +760,9 @@ export default function SuiteEditor() {
               </Button>
             )}
           </CardHeader>
-          <CardContent>
+          <CardContent className={cn(!steps.length && 'flex flex-1 flex-col')}>
             {!steps.length ? (
-              <div className="flex flex-col items-center gap-3 rounded-md border border-dashed border-border py-10 text-center">
+              <div className="flex min-h-60 flex-1 flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border py-10 text-center">
                 <div className="flex gap-2 text-muted-foreground">
                   <FlaskConical className="size-6" />
                   <Webhook className="size-6" />
