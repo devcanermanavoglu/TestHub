@@ -27,15 +27,19 @@ export class WorkersService {
     private readonly audit: AuditService,
   ) {}
 
+  /** Live workers only (recent heartbeat); stopped ones stay in the table for execution history but are not listed. */
   async list() {
-    const workers = await this.prisma.worker.findMany({ orderBy: { lastHeartbeatAt: 'desc' } });
-    const cutoff = Date.now() - config.WORKER_OFFLINE_AFTER_SEC * 1000;
-    const running = await this.prisma.execution.groupBy({ by: ['workerId'], where: { status: { in: ['PREPARING', 'RUNNING'] } }, _count: true });
-    return workers.map((w) => ({
-      ...w,
-      online: w.lastHeartbeatAt.getTime() > cutoff,
-      activeExecutions: running.find((r) => r.workerId === w.id)?._count ?? 0,
-    }));
+    const cutoff = new Date(Date.now() - config.WORKER_OFFLINE_AFTER_SEC * 1000);
+    const workers = await this.prisma.worker.findMany({ where: { lastHeartbeatAt: { gt: cutoff } }, orderBy: { startedAt: 'asc' } });
+    const running = await this.prisma.execution.findMany({
+      where: { workerId: { in: workers.map((w) => w.id) }, status: { in: ['PREPARING', 'RUNNING'] } },
+      select: { id: true, runNumber: true, name: true, status: true, startedAt: true, workerId: true, project: { select: { name: true } } },
+      orderBy: { startedAt: 'asc' },
+    });
+    return workers.map((w) => {
+      const jobs = running.filter((r) => r.workerId === w.id);
+      return { ...w, online: true, activeExecutions: jobs.length, jobs };
+    });
   }
 
   async settings() {

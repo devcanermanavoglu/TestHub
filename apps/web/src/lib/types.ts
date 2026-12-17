@@ -342,6 +342,7 @@ export interface Worker {
   lastHeartbeatAt: string;
   online: boolean;
   activeExecutions?: number;
+  jobs?: { id: string; runNumber: number; name: string; status: string; startedAt: string | null; project: { name: string } }[];
 }
 
 export interface Notification {
