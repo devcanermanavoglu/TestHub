@@ -27,6 +27,7 @@ import {
   Switch,
   Textarea,
   toast,
+  cn,
 } from '@testhub/ui';
 import type { ExecutionTarget } from '@testhub/shared-types';
 import { api, ApiError } from '@/lib/api';
@@ -287,6 +288,7 @@ export default function SuiteEditor() {
   const envs = useEnvironments(projectId);
 
   const [name, setName] = useState('');
+  const [tried, setTried] = useState(false);
   const [description, setDescription] = useState('');
   const [mode, setMode] = useState<'SEQUENTIAL' | 'PARALLEL'>('SEQUENTIAL');
   const [stopOnFailure, setStop] = useState(false);
@@ -350,6 +352,19 @@ export default function SuiteEditor() {
   if (!isNew && (suite.error || !suite.data)) return <ErrorState error={suite.error} retry={() => suite.refetch()} />;
   if (!projectId) return <ErrorState error={new Error('Select a project first')} />;
 
+  // Save stays clickable: a click with missing fields shows what is missing instead of doing nothing.
+  const missing = [!name.trim() && 'a name', !steps.length && 'at least one step'].filter(Boolean) as string[];
+  const showErrors = tried && missing.length > 0;
+  const trySave = () => {
+    if (missing.length) {
+      setTried(true);
+      toast.error(`Add ${missing.join(' and ')} to save the suite`);
+      if (!name.trim()) document.getElementById('s-name')?.focus();
+      return;
+    }
+    save.mutate();
+  };
+
   return (
     <div>
       <PageHeader
@@ -363,17 +378,23 @@ export default function SuiteEditor() {
               </Button>
             )}
             {!readOnly && (
-              <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim() || !steps.length}>
-                <Save /> Save
-              </Button>
+              <>
+                {missing.length > 0 && <span className="text-xs text-muted-foreground">Required: {missing.join(', ')}</span>}
+                <Button onClick={trySave} loading={save.isPending}>
+                  <Save /> Save
+                </Button>
+              </>
             )}
           </>
         }
       />
       <div className="grid gap-4 p-6 lg:grid-cols-[1fr_320px]">
-        <Card className="flex flex-col">
+        <Card className={cn('flex flex-col', showErrors && !steps.length && 'border-destructive')}>
           <CardHeader>
-            <CardTitle>Steps</CardTitle>
+            <CardTitle>
+              Steps <span className="text-destructive" aria-hidden>*</span>
+              {steps.length > 0 && <span className="ml-2 text-xs font-normal text-muted-foreground">{steps.length}</span>}
+            </CardTitle>
             {!readOnly && (
               <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
                 <Plus /> Add step
@@ -382,7 +403,24 @@ export default function SuiteEditor() {
           </CardHeader>
           <CardContent>
             {!steps.length ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">Add UI and API steps. Drag to reorder.</p>
+              <div className="flex flex-col items-center gap-3 rounded-md border border-dashed border-border py-10 text-center">
+                <div className="flex gap-2 text-muted-foreground">
+                  <FlaskConical className="size-6" />
+                  <Webhook className="size-6" />
+                </div>
+                <div>
+                  <p className="text-sm font-medium">No steps yet</p>
+                  <p className="text-sm text-muted-foreground">
+                    A suite needs at least one step: a Playwright test (UI) or a Postman collection (API). Drag steps to reorder them.
+                  </p>
+                </div>
+                {!readOnly && (
+                  <Button onClick={() => setAdding(true)}>
+                    <Plus /> Add first step
+                  </Button>
+                )}
+                {showErrors && <p className="text-xs text-destructive">Add at least one step to save.</p>}
+              </div>
             ) : (
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
                 <SortableContext items={steps.map((s) => s.key)} strategy={verticalListSortingStrategy}>
@@ -411,12 +449,32 @@ export default function SuiteEditor() {
         <Card>
           <CardContent className="space-y-3">
             <div className="space-y-1">
-              <Label htmlFor="s-name">Name</Label>
-              <Input id="s-name" value={name} onChange={(e) => setName(e.target.value)} disabled={readOnly} />
+              <Label htmlFor="s-name">
+                Name <span className="text-destructive" aria-hidden>*</span>
+              </Label>
+              <Input
+                id="s-name"
+                value={name}
+                maxLength={100}
+                placeholder="e.g. Checkout smoke"
+                required
+                aria-invalid={showErrors && !name.trim()}
+                aria-describedby="s-name-help"
+                className={cn(showErrors && !name.trim() && 'border-destructive')}
+                onChange={(e) => setName(e.target.value)}
+                disabled={readOnly}
+              />
+              <p id="s-name-help" className={cn('flex justify-between text-xs', showErrors && !name.trim() ? 'text-destructive' : 'text-muted-foreground')}>
+                <span>{showErrors && !name.trim() ? 'Name is required.' : 'Required. Shown in run history and reports.'}</span>
+                <span>{name.length}/100</span>
+              </p>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="s-desc">Description</Label>
-              <Textarea id="s-desc" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} disabled={readOnly} />
+              <Label htmlFor="s-desc">
+                Description <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <Textarea id="s-desc" rows={3} maxLength={1000} placeholder="What does this suite cover?" value={description} onChange={(e) => setDescription(e.target.value)} disabled={readOnly} />
+              <p className="text-right text-xs text-muted-foreground">{description.length}/1000</p>
             </div>
             <div className="space-y-1">
               <Label>Execution mode</Label>
@@ -429,6 +487,9 @@ export default function SuiteEditor() {
                   <SelectItem value="PARALLEL">Parallel</SelectItem>
                 </SelectContent>
               </Select>
+              <p className="text-xs text-muted-foreground">
+                {mode === 'SEQUENTIAL' ? 'Steps run one by one, top to bottom.' : 'Independent steps run at the same time; set "depends on" on a step to make it wait.'}
+              </p>
             </div>
             <div className="space-y-1">
               <Label>Default environment</Label>
@@ -445,17 +506,23 @@ export default function SuiteEditor() {
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-xs text-muted-foreground">Optional. Pre-selected when you run the suite and used by schedules.</p>
             </div>
-            <label className="flex items-center gap-2 text-sm">
-              <Switch checked={stopOnFailure} onCheckedChange={setStop} disabled={readOnly} /> Stop on failure
-            </label>
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-sm">
+                <Switch checked={stopOnFailure} onCheckedChange={setStop} disabled={readOnly} /> Stop on failure
+              </label>
+              <p className="text-xs text-muted-foreground">{stopOnFailure ? 'After the first failed step, the rest are skipped.' : 'All steps run even if one fails.'}</p>
+            </div>
             <div className="space-y-1">
               <Label htmlFor="s-retry">Retry failed steps</Label>
               <Input id="s-retry" type="number" min={0} max={3} value={retryFailed} onChange={(e) => setRetry(Math.max(0, Math.min(3, Number(e.target.value) || 0)))} disabled={readOnly} />
+              <p className="text-xs text-muted-foreground">0–3. A failed step is run again up to this many times.</p>
             </div>
             <div className="space-y-1">
               <Label htmlFor="s-tags">Tags</Label>
               <Input id="s-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="smoke, nightly" disabled={readOnly} />
+              <p className="text-xs text-muted-foreground">Optional, comma-separated. Shown in the suite list.</p>
             </div>
             {!!suite.data?.versions?.length && (
               <div className="space-y-1 pt-2">
