@@ -116,7 +116,13 @@ export class AiTestingService {
 
   private async load(id: string) {
     const raw = await this.redis.get(jobKey(id));
-    return raw ? (JSON.parse(raw) as AiJob) : null;
+    const job = raw ? (JSON.parse(raw) as AiJob) : null;
+    // A job still "running" after 20 min was cut off by an API restart: show it as finished.
+    if (job?.status === 'running' && Date.now() - Date.parse(job.createdAt) > 20 * 60_000) {
+      job.status = 'done';
+      for (const k of job.endpointKeys) job.notes[k] ??= { endpoint: k, error: 'Interrupted (server restarted), generate again', proposed: 0, kept: 0 };
+    }
+    return job;
   }
 
   private save(job: AiJob) {
@@ -133,7 +139,7 @@ export class AiTestingService {
 
   private async run(user: AuthUser, job: AiJob, perEndpoint: number) {
     const queue = [...job.endpointKeys];
-    // Two endpoints at a time: busy models rate-limit; saves are serialised by the single JS thread.
+    // Four endpoints at a time; saves are serialised by the single JS thread.
     const worker = async () => {
       for (let key = queue.shift(); key; key = queue.shift()) {
         const r = await this.edgeCases(user, job.sourceId, { endpointKeys: [key], perEndpoint }).catch((e: Error) => ({
@@ -145,7 +151,7 @@ export class AiTestingService {
         await this.save(job);
       }
     };
-    await Promise.all([worker(), worker()]);
+    await Promise.all([worker(), worker(), worker(), worker()]);
     job.status = 'done';
     job.finishedAt = new Date().toISOString();
     await this.save(job);
