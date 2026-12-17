@@ -16,7 +16,7 @@ const targets = (): Target[] =>
 /**
  * One chat completion against the OpenAI-compatible AI API; the key stays on the server.
  * A busy model (model_capacity_exhausted) is waited for once when it frees up within 20 s,
- * otherwise, or when it does not answer in 120 s, the fallback model answers. Returns which model replied.
+ * otherwise, or when it does not answer in 60 s, the fallback model answers. Returns which model replied.
  */
 export async function chat(messages: Message[], opts: { maxTokens?: number } = {}) {
   if (!aiConfigured()) throw new ServiceUnavailableException('AI is not configured (AI_BASE_URL / AI_API_KEY)');
@@ -32,7 +32,7 @@ export async function chat(messages: Message[], opts: { maxTokens?: number } = {
         headers: { 'content-type': 'application/json', 'x-api-key': t.key },
         body: JSON.stringify({ model: t.model, messages, max_tokens: opts.maxTokens ?? 4000, temperature: 0.2, reasoning_effort: 'low' }),
         // A slow primary hands over to the fallback instead of eating the whole budget.
-        signal: AbortSignal.timeout(last ? 240_000 : 120_000),
+        signal: AbortSignal.timeout(last ? 240_000 : 60_000),
       }).catch((e: Error) => e);
       if (res instanceof Error) {
         lastError = `${t.model} did not answer (${res.message})`;

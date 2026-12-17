@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  cn,
   Dialog,
   DialogContent,
   DialogFooter,
@@ -125,7 +126,7 @@ export function AiEdgeCasesDialog({
   ];
   return (
     <Dialog open onOpenChange={(o) => !o && close()}>
-      <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto overflow-x-hidden [&>*]:min-w-0">
+      <DialogContent size="xl" className="max-h-[90vh] overflow-y-auto overflow-x-hidden [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="size-4 text-primary" /> AI edge cases
@@ -286,45 +287,95 @@ export function AiEdgeCasesDialog({
                     {keep.size === drafts.length ? 'Uncheck all' : 'Check all'}
                   </button>
                 </div>
-                <ul className="max-h-72 space-y-1 overflow-auto rounded-md border border-border p-1">
-                  {drafts.map((d, i) => {
-                    const expected = (d.assertions.rules[0] as { expected?: string } | undefined)?.expected;
+                <div className="space-y-3">
+                  {[...new Set(drafts.map((d) => d.endpointKey ?? ''))].map((key) => {
+                    const rows = drafts
+                      .map((d, i) => [d, i] as const)
+                      .filter(([d]) => (d.endpointKey ?? '') === key);
+                    const [method, ...path] = key.split(' ');
                     return (
-                      <li key={i}>
-                        <label className="flex cursor-pointer gap-2 rounded px-2 py-1.5 text-xs hover:bg-accent">
-                          <Checkbox
-                            className="mt-0.5"
-                            checked={keep.has(i)}
-                            onCheckedChange={(v) => {
-                              const n = new Set(keep);
-                              if (v === true) n.add(i);
-                              else n.delete(i);
-                              setKeep(n);
-                            }}
-                          />
-                          <span className="min-w-0 flex-1 space-y-0.5">
-                            <span className="flex flex-wrap items-center gap-1.5">
-                              <Badge variant="outline">{d.category}</Badge>
-                              <span className="font-medium">{d.name.replace(/^.* – AI: /, '')}</span>
-                              {expected && <span className="text-muted-foreground">expects {expected}</span>}
-                            </span>
-                            <span className="block font-mono break-all text-muted-foreground">
-                              {d.request.method} {d.request.url}
-                              {d.request.query.length
-                                ? `?${d.request.query.map((q) => `${q.key}=${q.value}`).join('&')}`
-                                : ''}
-                            </span>
-                            {d.description && (
-                              <span className="block text-muted-foreground">
-                                {d.description.replace(/^AI \([^)]*\): /, '')}
-                              </span>
-                            )}
-                          </span>
-                        </label>
-                      </li>
+                      <section key={key} className="overflow-hidden rounded-md border border-border">
+                        <header className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-2 text-xs">
+                          <MethodBadge method={method ?? null} />
+                          <span className="font-mono font-medium">{path.join(' ')}</span>
+                          <span className="ml-auto text-muted-foreground">{rows.length} test(s)</span>
+                        </header>
+                        <ul className="divide-y divide-border">
+                          {rows.map(([d, i]) => {
+                            const expected = (
+                              (d.assertions.rules[0] as { expected?: string } | undefined)?.expected ?? ''
+                            )
+                              .split(',')
+                              .filter(Boolean);
+                            const url = `${d.request.url}${d.request.query.length ? `?${d.request.query.map((q) => `${q.key}=${q.value}`).join('&')}` : ''}`;
+                            return (
+                              <li
+                                key={i}
+                                className={cn('flex gap-3 px-3 py-2 text-xs', !keep.has(i) && 'opacity-50')}
+                              >
+                                <Checkbox
+                                  className="mt-0.5"
+                                  aria-label={`Keep ${d.name}`}
+                                  checked={keep.has(i)}
+                                  onCheckedChange={(v) => {
+                                    const n = new Set(keep);
+                                    if (v === true) n.add(i);
+                                    else n.delete(i);
+                                    setKeep(n);
+                                  }}
+                                />
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Badge variant={d.category === 'boundary' ? 'secondary' : 'outline'}>
+                                      {d.category}
+                                    </Badge>
+                                    <span className="text-sm font-medium">
+                                      {d.name.replace(/^.* – AI: /, '')}
+                                    </span>
+                                    <span className="ml-auto flex items-center gap-1 text-muted-foreground">
+                                      expects
+                                      {expected.map((c) => (
+                                        <span
+                                          key={c}
+                                          className={cn(
+                                            'rounded px-1.5 py-0.5 font-mono font-semibold',
+                                            c.startsWith('2')
+                                              ? 'bg-success/15 text-success'
+                                              : c.startsWith('4')
+                                                ? 'bg-warning/15 text-warning'
+                                                : 'bg-destructive/15 text-destructive',
+                                          )}
+                                        >
+                                          {c}
+                                        </span>
+                                      ))}
+                                    </span>
+                                  </div>
+                                  {d.description && (
+                                    <p className="text-muted-foreground">
+                                      {d.description.replace(/^AI \([^)]*\): /, '')}
+                                    </p>
+                                  )}
+                                  <p className="font-mono break-all text-muted-foreground">
+                                    {d.request.method} {url}
+                                  </p>
+                                  {d.request.body.mode !== 'none' && d.request.body.raw && (
+                                    <details>
+                                      <summary className="cursor-pointer text-primary">Request body</summary>
+                                      <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted p-2 font-mono text-[11px]">
+                                        {d.request.body.raw}
+                                      </pre>
+                                    </details>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
                     );
                   })}
-                </ul>
+                </div>
               </div>
             )}
           </>

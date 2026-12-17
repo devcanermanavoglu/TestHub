@@ -26,6 +26,7 @@ const aiCase = z.object({
   why: z.string().max(1000).default(''),
   pathParams: z.record(z.union([z.string(), z.number(), z.boolean()])).default({}),
   query: z.record(z.union([z.string(), z.number(), z.boolean()])).default({}),
+  omitQuery: z.array(z.string()).default([]),
   body: z.unknown().optional(),
   omitBody: z.boolean().default(false),
   expectedStatus: z.array(z.number().int().min(100).max(599)).min(1).max(6),
@@ -39,7 +40,7 @@ non-existent ids, malformed ids, and business-rule violations.
 Never propose destructive mass operations. Keep each test to ONE change from the valid request.
 Answer with ONLY a JSON object, no prose:
 {"cases":[{"name":"short title","category":"negative|boundary|business","why":"one sentence: what it checks",
-"pathParams":{"param":"value"},"query":{"key":"value"},"body":<full JSON body to send, or omit to keep the valid body>,
+"pathParams":{"param":"value"},"query":{"key":"value"},"omitQuery":["param to remove"],"body":<full JSON body to send, or omit to keep the valid body>,
 "omitBody":false,"expectedStatus":[400,422]}]}
 expectedStatus lists every status code a correct API may return for that input.`;
 
@@ -231,7 +232,9 @@ function prompt(e: OaEndpoint, template: ApiTestCaseInput, n: number) {
     `Parameters: ${cap(e.parameters.map((p) => ({ name: p.name, in: p.in, required: p.required, schema: p.schema })), 4000)}`,
     `Request body schema: ${cap(e.requestBody?.content, 6000)}`,
     `Documented responses: ${cap(Object.fromEntries(Object.entries(e.responses).map(([k, r]) => [k, r.description ?? ''])), 1500)}`,
-    `A valid request body (start from this): ${template.request.body.raw ?? 'none'}`,
+    `A valid request (start from this): ${template.request.method} ${template.request.url}${template.request.query.length ? `?${template.request.query.map((q) => `${q.key}=${q.value}`).join('&')}` : ''}`,
+    `Its body: ${template.request.body.raw ?? 'none'}`,
+    'To test a missing query parameter, list it in omitQuery.',
     `Give at most ${n} cases.`,
   ]
     .filter(Boolean)
@@ -249,6 +252,7 @@ function toDraft(e: OaEndpoint, template: ApiTestCaseInput, c: z.infer<typeof ai
     if (q) q.value = String(value);
     else req.query.push({ key, value: String(value) });
   }
+  req.query = req.query.filter((q) => !c.omitQuery.includes(q.key));
   if (c.omitBody) req.body = { mode: 'none' };
   else if (c.body !== undefined) req.body = { mode: 'json', raw: typeof c.body === 'string' ? c.body : JSON.stringify(c.body, null, 2) };
   return {
