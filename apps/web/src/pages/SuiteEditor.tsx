@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -306,6 +306,45 @@ function StepRow({
   );
 }
 
+/**
+ * Click-and-drag selection over a checkbox list: pressing on a row sets it (checked ↔ unchecked) and every row
+ * the pointer passes over while the button is held gets the same value. Keyboard toggling is unchanged.
+ */
+function useDragSelect(selected: Set<string>, setSelected: (f: (s: Set<string>) => Set<string>) => void) {
+  const paint = useRef<boolean | null>(null);
+  useEffect(() => {
+    const stop = () => (paint.current = null);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    return () => {
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+  }, []);
+  const apply = (id: string, on: boolean) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (on) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  return (id: string) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); // no text selection while painting
+      paint.current = !selected.has(id);
+      apply(id, paint.current);
+    },
+    onPointerEnter: () => {
+      if (paint.current !== null) apply(id, paint.current);
+    },
+    // The pointerdown already toggled: stop the mouse click from toggling back (keyboard clicks have detail 0).
+    onClickCapture: (e: React.MouseEvent) => {
+      if (e.detail > 0) e.preventDefault();
+    },
+  });
+}
+
 function AddStep({
   projectId,
   onAdd,
@@ -370,6 +409,8 @@ function AddStep({
     };
   };
   const step = build();
+  const dragFile = useDragSelect(fileIds, setFileIds);
+  const dragItem = useDragSelect(itemIds, setItemIds);
   const toggle = (set: Set<string>, id: string, on: boolean) => {
     const n = new Set(set);
     if (on) n.add(id);
@@ -438,7 +479,10 @@ function AddStep({
                   .filter((f) => f.isTest)
                   .map((f) => (
                     <li key={f.id}>
-                      <label className="flex items-center gap-2 px-2 py-1 font-mono text-xs hover:bg-accent">
+                      <label
+                        className="flex cursor-pointer select-none items-center gap-2 px-2 py-1 font-mono text-xs hover:bg-accent"
+                        {...dragFile(f.id)}
+                      >
                         <Checkbox
                           checked={fileIds.has(f.id)}
                           onCheckedChange={(v) => setFileIds((s) => toggle(s, f.id, v === true))}
@@ -500,14 +544,16 @@ function AddStep({
             {col.data && (
               <>
                 <p className="text-xs text-muted-foreground">
-                  Leave everything unchecked to run the whole collection.
+                  Leave everything unchecked to run the whole collection. Tip: press and drag over rows to
+                  select several.
                 </p>
                 <ul className="max-h-60 overflow-y-auto rounded-md border border-border p-1">
                   {col.data.items.map((i) => (
                     <li key={i.itemId}>
                       <label
-                        className="flex items-center gap-2 px-2 py-1 text-xs hover:bg-accent"
+                        className="flex cursor-pointer select-none items-center gap-2 px-2 py-1 text-xs hover:bg-accent"
                         style={{ paddingLeft: i.folderPath.length * 14 + 8 }}
+                        {...dragItem(i.itemId)}
                       >
                         <Checkbox
                           checked={itemIds.has(i.itemId)}
