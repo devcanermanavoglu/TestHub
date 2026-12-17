@@ -38,10 +38,10 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-full items-center justify-center p-6">
-      <div className="w-full max-w-sm space-y-6">
+    <div className="th-ambient flex min-h-full items-center justify-center p-6">
+      <div className="th-page w-full max-w-sm space-y-6">
         <div className="flex flex-col items-center gap-2 text-center">
-          <div className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <div className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground th-logo">
             <FlaskRound className="size-5" />
           </div>
           <h1 className="text-xl font-semibold tracking-tight">Sign in to TestHub</h1>

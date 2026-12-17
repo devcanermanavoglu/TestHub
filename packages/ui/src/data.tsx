@@ -27,7 +27,7 @@ export function Badge({ className, variant, ...props }: React.HTMLAttributes<HTM
 
 /* Card */
 export const Card = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('rounded-lg border border-border bg-card text-card-foreground', className)} {...props} />
+  <div className={cn('th-card rounded-lg border border-border bg-card text-card-foreground', className)} {...props} />
 );
 export const CardHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div className={cn('flex items-center justify-between gap-2 border-b border-border px-4 py-2.5', className)} {...props} />

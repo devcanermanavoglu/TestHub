@@ -98,6 +98,7 @@ const TR: Record<string, string> = {
   'Record a browser session above to generate a Playwright test.': 'Playwright testi üretmek için yukarıdan bir tarayıcı oturumu kaydedin.',
   'Delete specification?': 'Spesifikasyon silinsin mi?',
   'Delete test case?': 'Test case silinsin mi?',
+  'Delete {0}?': '{0} silinsin mi?',
   '{0} and its {1} tests will be deleted. This cannot be undone.': '{0} ve {1} testi silinecek. Bu işlem geri alınamaz.',
   '{0} will be deleted. This cannot be undone.': '{0} silinecek. Bu işlem geri alınamaz.',
 };

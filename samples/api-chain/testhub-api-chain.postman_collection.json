@@ -1,0 +1,199 @@
+{
+  "info": {
+    "name": "TestHub API Chain (no cleanup)",
+    "description": "Chained backend flow: login -> project -> tag -> environment -> variables -> schedule -> audit. Created data is NOT deleted.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api/v1" },
+    { "key": "email", "value": "admin@testhub.local" },
+    { "key": "password", "value": "Passw0rd!" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": { "exec": ["if (!pm.collectionVariables.get('runId')) pm.collectionVariables.set('runId', Date.now().toString(36));"] }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Login",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200 ok', () => pm.response.to.have.status(200));",
+        "pm.test('body ok:true', () => pm.expect(pm.response.json().ok).to.eql(true));",
+        "pm.test('sets auth cookie', () => pm.expect(pm.response.headers.filter(h => h.key.toLowerCase() === 'set-cookie').length).to.be.above(0));"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/auth/login",
+        "body": { "mode": "raw", "raw": "{\"email\":\"{{email}}\",\"password\":\"{{password}}\"}" }
+      }
+    },
+    {
+      "name": "02 Me",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "const me = pm.response.json();",
+        "pm.test('is admin', () => pm.expect(me.role.key).to.eql('ADMIN'));",
+        "pm.collectionVariables.set('userId', me.id);"
+      ] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/auth/me" }
+    },
+    {
+      "name": "03 Create project",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('201', () => pm.response.to.have.status(201));",
+        "const p = pm.response.json();",
+        "pm.test('name echoed', () => pm.expect(p.name).to.eql('Newman Chain ' + pm.collectionVariables.get('runId')));",
+        "pm.collectionVariables.set('projectId', p.id);"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/projects",
+        "body": { "mode": "raw", "raw": "{\"name\":\"Newman Chain {{runId}}\",\"description\":\"Created by Newman chain test\",\"color\":\"#3b82f6\",\"baseUrl\":\"http://localhost:3000\",\"allowedHosts\":[\"localhost\"]}" }
+      }
+    },
+    {
+      "name": "04 Get project",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "pm.test('same id', () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('projectId')));"
+      ] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/projects/{{projectId}}" }
+    },
+    {
+      "name": "05 Update project",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "pm.test('description updated', () => pm.expect(pm.response.json().description).to.eql('Updated by Newman'));"
+      ] } }],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/projects/{{projectId}}",
+        "body": { "mode": "raw", "raw": "{\"description\":\"Updated by Newman\"}" }
+      }
+    },
+    {
+      "name": "06 Project in list",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "const b = pm.response.json(); const list = Array.isArray(b) ? b : (b.items || b.data || []);",
+        "pm.test('contains new project', () => pm.expect(list.map(p => p.id)).to.include(pm.collectionVariables.get('projectId')));"
+      ] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/projects?pageSize=100" }
+    },
+    {
+      "name": "07 Create tag",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('201', () => pm.response.to.have.status(201));",
+        "pm.collectionVariables.set('tagId', pm.response.json().id);"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/projects/{{projectId}}/tags",
+        "body": { "mode": "raw", "raw": "{\"name\":\"smoke\",\"color\":\"#22c55e\"}" }
+      }
+    },
+    {
+      "name": "08 List tags",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "pm.test('tag present', () => pm.expect(pm.response.json().map(t => t.name)).to.include('smoke'));"
+      ] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/projects/{{projectId}}/tags" }
+    },
+    {
+      "name": "09 Create environment",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('201', () => pm.response.to.have.status(201));",
+        "pm.collectionVariables.set('envId', pm.response.json().id);"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/projects/{{projectId}}/environments",
+        "body": { "mode": "raw", "raw": "{\"name\":\"staging\",\"description\":\"Newman staging env\"}" }
+      }
+    },
+    {
+      "name": "10 Put variable BASE_URL",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"] } }],
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/environments/{{envId}}/variables",
+        "body": { "mode": "raw", "raw": "{\"key\":\"BASE_URL\",\"value\":\"http://localhost:3000\",\"description\":\"Target\"}" }
+      }
+    },
+    {
+      "name": "11 Put secret API_TOKEN",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));"] } }],
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/environments/{{envId}}/variables",
+        "body": { "mode": "raw", "raw": "{\"key\":\"API_TOKEN\",\"value\":\"super-secret-{{runId}}\",\"isSecret\":true}" }
+      }
+    },
+    {
+      "name": "12 Get environment (secret masked)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "const env = pm.response.json(); const vars = env.variables || [];",
+        "pm.test('2 variables', () => pm.expect(vars.map(v => v.key)).to.include.members(['BASE_URL', 'API_TOKEN']));",
+        "pm.test('secret value not leaked', () => pm.expect(JSON.stringify(env)).to.not.include('super-secret-' + pm.collectionVariables.get('runId')));"
+      ] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/environments/{{envId}}" }
+    },
+    {
+      "name": "13 Create schedule (inactive)",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('201', () => pm.response.to.have.status(201));",
+        "pm.collectionVariables.set('scheduleId', pm.response.json().id);"
+      ] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/schedules",
+        "body": { "mode": "raw", "raw": "{\"projectId\":\"{{projectId}}\",\"name\":\"Nightly {{runId}}\",\"target\":{\"type\":\"project\"},\"environmentId\":\"{{envId}}\",\"cron\":\"0 3 * * *\",\"timezone\":\"Europe/Istanbul\",\"isActive\":false}" }
+      }
+    },
+    {
+      "name": "14 Update schedule cron",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "pm.test('cron updated', () => pm.expect(pm.response.json().cron).to.eql('30 2 * * 1-5'));"
+      ] } }],
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/schedules/{{scheduleId}}",
+        "body": { "mode": "raw", "raw": "{\"cron\":\"30 2 * * 1-5\"}" }
+      }
+    },
+    {
+      "name": "15 Get schedule",
+      "event": [{ "listen": "test", "script": { "exec": [
+        "pm.test('200', () => pm.response.to.have.status(200));",
+        "const s = pm.response.json();",
+        "pm.test('linked to env', () => pm.expect(s.environmentId).to.eql(pm.collectionVariables.get('envId')));",
+        "pm.test('still inactive', () => pm.expect(s.isActive).to.eql(false));"
+      ] } }],
+      "request": { "method": "GET", "url": "{{baseUrl}}/schedules/{{scheduleId}}" }
+    },
+    {
+      "name": "16 Negative: bad project payload -> 400",
+      "event": [{ "listen": "test", "script": { "exec": ["pm.test('400', () => pm.response.to.have.status(400));"] } }],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/projects",
+        "body": { "mode": "raw", "raw": "{\"name\":\"x\",\"color\":\"red\"}" }
+      }
+    }
+  ]
+}

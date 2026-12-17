@@ -141,8 +141,9 @@ export function AppLayout() {
   useProjectInUrl();
   useDocumentLang();
   const t = useT();
+  const { pathname } = useLocation();
   return (
-    <div className="flex h-full">
+    <div className="th-ambient flex h-full">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-1 focus:text-primary-foreground">
         {t('Skip to content')}
       </a>
@@ -154,7 +155,7 @@ export function AppLayout() {
         <Header />
         <main id="main" className="min-h-0 flex-1 overflow-y-auto">
           <Suspense fallback={<LoadingRows rows={8} />}>
-            <Outlet />
+            <div key={pathname} className="th-page h-full"><Outlet /></div>
           </Suspense>
         </main>
       </div>

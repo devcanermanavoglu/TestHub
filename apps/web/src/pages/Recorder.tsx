@@ -59,7 +59,19 @@ function BrowserPreview({
 
   useEffect(() => {
     const stream = new EventSource(apiUrl(`/recorder/sessions/${session.id}/frames`));
-    stream.onmessage = ({ data }) => setPicture(`data:image/jpeg;base64,${data}`);
+    // Decode off-screen before swapping src, otherwise the <img> blanks between frames (flicker).
+    let latest = 0;
+    stream.onmessage = ({ data }) => {
+      const id = ++latest;
+      const next = new Image();
+      next.src = `data:image/jpeg;base64,${data}`;
+      void next
+        .decode()
+        .catch(() => undefined)
+        .then(() => {
+          if (id === latest) setPicture(next.src);
+        });
+    };
     return () => stream.close();
   }, [session.id]);
 
@@ -174,7 +186,6 @@ function BrowserPreview({
           <img
             tabIndex={0}
             src={picture}
-            decoding="async"
             className={`block h-auto w-full focus-visible:ring-2 focus-visible:ring-ring ${picking ? 'cursor-crosshair' : 'cursor-pointer'}`}
             alt="Remote browser. Click to focus and type."
             onClick={click}
@@ -615,6 +626,11 @@ export default function Recorder() {
   const [startUrl, setStartUrl] = useState('http://demo:4000');
   const [size, setSize] = useState('1280x720');
   const [testFolder, setTestFolder] = useState('tests/recorded');
+  // Prefill Start URL from the project's first concrete allowed host (wildcards can't be opened).
+  const firstHost = projectInfo.data?.allowedHosts.find((h) => !h.startsWith('*.'));
+  useEffect(() => {
+    if (firstHost) setStartUrl(`https://${firstHost}`);
+  }, [firstHost]);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const detail = useQuery({

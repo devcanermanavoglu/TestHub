@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -25,7 +25,7 @@ import {
   type PmItem,
 } from '@testhub/shared-types';
 import { Gauge } from 'lucide-react';
-import { EmptyState, ErrorState, LoadingRows, NoProjectState, PageHeader } from '@/components/common';
+import { ConfirmDialog, EmptyState, ErrorState, LoadingRows, NoProjectState, PageHeader } from '@/components/common';
 import { useT } from '@/lib/i18n';
 import { api } from '@/lib/api';
 import { useAuth, useProjectCan } from '@/lib/auth';
@@ -57,11 +57,12 @@ type Report = {
   };
   buckets: { id: string; ts: string; vus: number; requests: number; failed: number; p95: number }[];
 };
-const initialStep = (): PerfStep => ({
+const DEMO_URL = 'http://demo:4000/api/products';
+const initialStep = (baseUrl?: string): PerfStep => ({
   id: perfId(),
   name: 'Get products',
   method: 'GET',
-  url: 'http://demo:4000/api/products',
+  url: baseUrl || DEMO_URL,
   headers: [],
   checks: [{ type: 'status', expected: '200' }],
   thinkTimeSec: 1,
@@ -324,6 +325,18 @@ function Builder({ projectId, test, canWrite }: { projectId: string; test?: Test
     test?.version.config ?? templateConfig('SMOKE', [initialStep()]),
   );
   const [advanced, setAdvanced] = useState<string | null>(null);
+  // Default new steps to the project's base URL; swap it into an untouched new test once loaded.
+  const baseUrl = useProject(projectId).data?.baseUrl ?? undefined;
+  useEffect(() => {
+    if (test || !baseUrl) return;
+    setConfig((c) => ({
+      ...c,
+      scenarios: c.scenarios.map((sc) => ({
+        ...sc,
+        steps: sc.steps.map((st) => (st.url === DEMO_URL ? { ...st, url: baseUrl } : st)),
+      })),
+    }));
+  }, [test, baseUrl]);
   const qc = useQueryClient();
   const navigate = useNavigate();
   const save = useMutation({
@@ -586,7 +599,7 @@ function Builder({ projectId, test, canWrite }: { projectId: string; test?: Test
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => update([...scenario.steps, initialStep()])}
+                  onClick={() => update([...scenario.steps, initialStep(baseUrl)])}
                 >
                   Add HTTP request
                 </Button>
@@ -602,7 +615,7 @@ function Builder({ projectId, test, canWrite }: { projectId: string; test?: Test
                 ...config,
                 scenarios: [
                   ...scenarios,
-                  { id: perfId(), name: 'New scenario', weight: 0, steps: [initialStep()] },
+                  { id: perfId(), name: 'New scenario', weight: 0, steps: [initialStep(baseUrl)] },
                 ],
               })
             }
@@ -1031,6 +1044,12 @@ export default function Performance() {
     queryFn: () => api.get<TestRow[]>(`/projects/${project?.id}/performance`),
     enabled: !!project && !id,
   });
+  const qc = useQueryClient();
+  const [deleting, setDeleting] = useState<TestRow | null>(null);
+  const remove = useMutation({
+    mutationFn: (testId: string) => api.delete(`/performance/${testId}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['performance-list', project?.id] }),
+  });
   if (id === 'new' && project)
     return (
       <>
@@ -1085,17 +1104,28 @@ export default function Performance() {
           )
         )}
         {tests.data?.map((item) => (
-          <Link
-            key={item.id}
-            className="block rounded border bg-card p-4 hover:bg-accent"
-            to={`/performance/${item.id}`}
-          >
-            {item.name}
-            <span className="ml-3 text-sm text-muted-foreground">
-              {PERF_TEMPLATES[item.testType].label} · v{item.currentVersion}
-            </span>
-          </Link>
+          <div key={item.id} className="flex items-center rounded border bg-card hover:bg-accent">
+            <Link className="flex-1 p-4" to={`/performance/${item.id}`}>
+              {item.name}
+              <span className="ml-3 text-sm text-muted-foreground">
+                {PERF_TEMPLATES[item.testType].label} · v{item.currentVersion}
+              </span>
+            </Link>
+            {can('tests:write') && (
+              <Button size="sm" variant="ghost" className="mr-3" onClick={() => setDeleting(item)}>
+                {t('Delete')}
+              </Button>
+            )}
+          </div>
         ))}
+        <ConfirmDialog
+          open={!!deleting}
+          onOpenChange={(o) => !o && setDeleting(null)}
+          title={t('Delete {0}?', deleting?.name ?? '')}
+          destructive
+          confirmLabel={t('Delete')}
+          onConfirm={() => remove.mutateAsync(deleting!.id)}
+        />
       </div>
     </>
   );

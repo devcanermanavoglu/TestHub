@@ -19,11 +19,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
 
   return (
     <aside
-      className={cn('flex h-full shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-150', collapsed ? 'w-14' : 'w-60')}
+      className={cn('flex h-full shrink-0 flex-col border-r border-border bg-sidebar/80 backdrop-blur-xl transition-[width] duration-150', collapsed ? 'w-14' : 'w-60')}
       aria-label={t('Main navigation')}
     >
       <div className={cn('flex h-12 items-center gap-2 border-b border-border px-3', collapsed && 'justify-center px-0')}>
-        <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
+        <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground th-logo">
           <FlaskRound className="size-4" />
         </div>
         {!collapsed && <span className="text-sm font-semibold tracking-tight">TestHub</span>}
@@ -87,7 +87,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                         className={({ isActive }) =>
                           cn(
                             'flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            isActive && 'bg-accent font-medium text-foreground',
+                            isActive && 'th-nav-active font-medium text-foreground',
                             collapsed && 'justify-center px-0',
                           )
                         }
