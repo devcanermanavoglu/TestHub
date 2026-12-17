@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Loader2, Sparkles, TriangleAlert } from 'lucide-react';
 import {
   Badge,
@@ -25,67 +25,96 @@ type Result = { drafts: ApiTestCaseInput[]; notes: Note[] };
 export const useAiStatus = () =>
   useQuery({ queryKey: ['ai-status'], queryFn: () => api.get<AiStatus>('/ai/status'), staleTime: 60_000 });
 
+type Job = {
+  id: string;
+  status: 'running' | 'done';
+  createdAt: string;
+  endpointKeys: string[];
+  notes: Record<string, Note>;
+  drafts: ApiTestCaseInput[];
+};
+type JobRow = Omit<Job, 'drafts' | 'notes'> & { drafts: number; done: number };
+
+export const useAiJobs = (sourceId: string) =>
+  useQuery({
+    queryKey: ['ai-jobs', sourceId],
+    queryFn: () => api.get<JobRow[]>(`/openapi/${sourceId}/ai/jobs`),
+    refetchInterval: (q) => (q.state.data?.some((j) => j.status === 'running') ? 5000 : false),
+  });
+
 /**
- * Asks the AI for edge cases, one endpoint per request (each call can take a minute or more), and lets the user
- * keep only the drafts they want. Nothing is saved until "Save".
+ * Generation runs on the server: the dialog can be closed and reopened (from "AI drafts" or the notification),
+ * and drafts stay for 7 days. Nothing becomes a test until "Save".
  */
 export function AiEdgeCasesDialog({
   sourceId,
   endpoints,
   initial,
+  jobId: initialJob,
   close,
   onSaved,
 }: {
   sourceId: string;
   endpoints: OaEndpoint[];
   initial?: string;
+  jobId?: string;
   close: () => void;
   onSaved: () => void;
 }) {
   const status = useAiStatus();
+  const qc = useQueryClient();
+  const [jobId, setJobId] = useState(initialJob);
   const [keys, setKeys] = useState<string[]>(initial ? [initial] : []);
   const [perEndpoint, setPerEndpoint] = useState(6);
-  const [progress, setProgress] = useState<Record<string, 'running' | Note>>({});
-  const [drafts, setDrafts] = useState<ApiTestCaseInput[]>([]);
-  const [keep, setKeep] = useState<Set<number>>(new Set());
-  const [busy, setBusy] = useState(false);
+  const [removed, setRemoved] = useState<Set<number>>(new Set());
+  const job = useQuery({
+    queryKey: ['ai-job', jobId],
+    queryFn: () => api.get<Job>(`/ai/jobs/${jobId}`),
+    enabled: !!jobId,
+    refetchInterval: (q) => (q.state.data?.status === 'running' ? 3000 : false),
+  });
+  const jobs = useAiJobs(sourceId);
+  useEffect(() => {
+    if (job.data) setKeys(job.data.endpointKeys);
+  }, [job.data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const generate = async () => {
-    setBusy(true);
-    setDrafts([]);
-    setKeep(new Set());
-    setProgress(Object.fromEntries(keys.map((k) => [k, 'running'])));
-    const queue = [...keys];
-    const all: ApiTestCaseInput[] = [];
-    const worker = async () => {
-      for (let k = queue.shift(); k; k = queue.shift()) {
-        const key = k;
-        try {
-          const r = await api.post<Result>(`/openapi/${sourceId}/ai/edge-cases`, {
-            endpointKeys: [key],
-            perEndpoint,
-          });
-          all.push(...r.drafts);
-          setDrafts([...all]);
-          setKeep(new Set(all.map((_, i) => i)));
-          setProgress((p) => ({ ...p, [key]: r.notes[0] ?? { endpoint: key, proposed: 0, kept: 0 } }));
-        } catch (e) {
-          setProgress((p) => ({
-            ...p,
-            [key]: { endpoint: key, error: (e as Error).message, proposed: 0, kept: 0 },
-          }));
-        }
-      }
-    };
-    await Promise.all([worker(), worker()]); // two at a time: the AI API rate-limits busy models
-    setBusy(false);
-  };
+  const start = useMutation({
+    mutationFn: () =>
+      api.post<Job>(`/openapi/${sourceId}/ai/edge-cases`, { endpointKeys: keys, perEndpoint }),
+    onSuccess: (j) => {
+      setRemoved(new Set());
+      setJobId(j.id);
+      void qc.invalidateQueries({ queryKey: ['ai-jobs', sourceId] });
+      toast.success('AI generation started', {
+        description: 'You can close this and keep working; you will get a notification.',
+      });
+    },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const busy = job.data?.status === 'running';
+  const drafts = job.data?.drafts ?? [];
+  const keep = new Set(drafts.map((_, i) => i).filter((i) => !removed.has(i)));
+  const setKeep = (next: Set<number>) =>
+    setRemoved(new Set(drafts.map((_, i) => i).filter((i) => !next.has(i))));
+  const progress: Record<string, 'running' | Note> = job.data
+    ? Object.fromEntries(
+        job.data.endpointKeys.map((k) => [
+          k,
+          job.data!.notes[k] ?? (busy ? 'running' : { endpoint: k, proposed: 0, kept: 0 }),
+        ]),
+      )
+    : {};
+  const generate = () => start.mutate();
 
   const save = useMutation({
     mutationFn: () =>
       api.post(`/openapi/${sourceId}/test-cases`, { cases: drafts.filter((_, i) => keep.has(i)) }),
     onSuccess: () => {
       toast.success(`${keep.size} AI test case(s) saved`);
+      if (jobId)
+        void api
+          .delete(`/ai/jobs/${jobId}`)
+          .then(() => qc.invalidateQueries({ queryKey: ['ai-jobs', sourceId] }));
       onSaved();
     },
     onError: (e) => toast.error((e as Error).message),
@@ -95,11 +124,23 @@ export function AiEdgeCasesDialog({
     ...new Set(Object.values(progress).flatMap((p) => (p !== 'running' && p.model ? [p.model] : []))),
   ];
   return (
-    <Dialog open onOpenChange={(o) => !o && !busy && close()}>
-      <DialogContent size="lg" className="max-h-[90vh] overflow-auto">
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto overflow-x-hidden [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="size-4 text-primary" /> AI edge cases
+            {jobId && (
+              <button
+                type="button"
+                className="ml-auto mr-8 text-xs font-normal text-primary hover:underline"
+                onClick={() => {
+                  setJobId(undefined);
+                  setRemoved(new Set());
+                }}
+              >
+                ← All runs / new run
+              </button>
+            )}
           </DialogTitle>
         </DialogHeader>
         {status.data && !status.data.configured ? (
@@ -196,9 +237,38 @@ export function AiEdgeCasesDialog({
                 {busy ? 'Generating…' : 'Generate'}
               </Button>
               {busy && (
-                <span className="text-xs text-muted-foreground">Each endpoint can take 1–3 minutes.</span>
+                <span className="text-xs text-muted-foreground">
+                  Runs on the server, 1–3 min per endpoint. You can close this; you will get a notification.
+                </span>
               )}
             </div>
+            {!jobId && !!jobs.data?.length && (
+              <div className="space-y-1">
+                <Label>Previous runs (kept 7 days)</Label>
+                <ul className="divide-y divide-border rounded-md border border-border">
+                  {jobs.data.map((j) => (
+                    <li key={j.id}>
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-accent"
+                        onClick={() => setJobId(j.id)}
+                      >
+                        {j.status === 'running' ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <Check className="size-3.5 text-success" />
+                        )}
+                        <span>{new Date(j.createdAt).toLocaleString()}</span>
+                        <span className="text-muted-foreground">
+                          {j.endpointKeys.length} endpoint(s) · {j.drafts} draft(s)
+                          {j.status === 'running' ? ` · ${j.done}/${j.endpointKeys.length} done` : ''}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {drafts.length > 0 && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
@@ -225,14 +295,12 @@ export function AiEdgeCasesDialog({
                           <Checkbox
                             className="mt-0.5"
                             checked={keep.has(i)}
-                            onCheckedChange={(v) =>
-                              setKeep((s) => {
-                                const n = new Set(s);
-                                if (v === true) n.add(i);
-                                else n.delete(i);
-                                return n;
-                              })
-                            }
+                            onCheckedChange={(v) => {
+                              const n = new Set(keep);
+                              if (v === true) n.add(i);
+                              else n.delete(i);
+                              setKeep(n);
+                            }}
                           />
                           <span className="min-w-0 flex-1 space-y-0.5">
                             <span className="flex flex-wrap items-center gap-1.5">
@@ -240,7 +308,7 @@ export function AiEdgeCasesDialog({
                               <span className="font-medium">{d.name.replace(/^.* – AI: /, '')}</span>
                               {expected && <span className="text-muted-foreground">expects {expected}</span>}
                             </span>
-                            <span className="block truncate font-mono text-muted-foreground">
+                            <span className="block font-mono break-all text-muted-foreground">
                               {d.request.method} {d.request.url}
                               {d.request.query.length
                                 ? `?${d.request.query.map((q) => `${q.key}=${q.value}`).join('&')}`
@@ -262,10 +330,10 @@ export function AiEdgeCasesDialog({
           </>
         )}
         <DialogFooter>
-          <Button variant="outline" onClick={close} disabled={busy}>
-            Close
+          <Button variant="outline" onClick={close}>
+            {busy ? 'Close (keeps running)' : 'Close'}
           </Button>
-          <Button onClick={() => save.mutate()} disabled={busy || !keep.size || save.isPending}>
+          <Button onClick={() => save.mutate()} disabled={!keep.size || save.isPending}>
             Save {keep.size || ''} test{keep.size === 1 ? '' : 's'}
           </Button>
         </DialogFooter>

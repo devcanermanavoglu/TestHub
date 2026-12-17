@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button,
@@ -27,7 +27,7 @@ import {
   type SpecDiff,
 } from '@testhub/shared-types';
 import { FileCode, Sparkles } from 'lucide-react';
-import { AiEdgeCasesDialog, useAiStatus } from '@/components/ai/AiEdgeCasesDialog';
+import { AiEdgeCasesDialog, useAiJobs, useAiStatus } from '@/components/ai/AiEdgeCasesDialog';
 import {
   ConfirmDialog,
   EmptyState,
@@ -588,6 +588,9 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
   const [build, setBuild] = useState<ApiTestCaseInput | null>(null);
   const [dialog, setDialog] = useState<'generate' | 'ai' | 'sync' | 'run' | null>(null);
   const ai = useAiStatus();
+  const aiJobs = useAiJobs(source.id);
+  const [search, setSearch] = useSearchParams();
+  const aiJob = search.get('aiJob') ?? undefined;
   const [selected, setSelected] = useState<string[]>([]);
   const [envId, setEnvId] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -672,6 +675,11 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
             {canWrite && ai.data?.configured && (
               <Button variant="outline" onClick={() => setDialog('ai')}>
                 <Sparkles /> AI edge cases
+                {!!aiJobs.data?.length && (
+                  <span className="rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground">
+                    {aiJobs.data.some((j) => j.status === 'running') ? '…' : aiJobs.data.length}
+                  </span>
+                )}
               </Button>
             )}
             {can('executions:run') && (
@@ -844,12 +852,17 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
       {dialog === 'generate' && (
         <GenerateDialog source={source} endpoint={endpoint} close={() => setDialog(null)} onSaved={done} />
       )}
-      {dialog === 'ai' && (
+      {(dialog === 'ai' || aiJob) && (
         <AiEdgeCasesDialog
+          key={aiJob ?? 'new'}
           sourceId={source.id}
           endpoints={source.endpoints}
           initial={endpoint?.key}
-          close={() => setDialog(null)}
+          jobId={aiJob}
+          close={() => {
+            setDialog(null);
+            if (aiJob) setSearch({}, { replace: true });
+          }}
           onSaved={done}
         />
       )}

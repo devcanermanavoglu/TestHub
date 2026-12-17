@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type IORedis from 'ioredis';
 import { faker } from '@faker-js/faker';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -7,7 +8,9 @@ import { PrismaService } from '../../common/infra/prisma.service';
 import { AccessService } from '../../common/infra/access.service';
 import { config } from '../../common/infra/config';
 import type { AuthUser } from '../../common/types';
+import { REDIS } from '../../common/constants';
 import { AuditService } from '../audit-logs/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { testCaseSchema } from '../openapi/openapi.service';
 import { aiConfigured, chat, parseJsonObject } from './ai.client';
 
@@ -40,24 +43,128 @@ Answer with ONLY a JSON object, no prose:
 "omitBody":false,"expectedStatus":[400,422]}]}
 expectedStatus lists every status code a correct API may return for that input.`;
 
+type Note = { endpoint: string; error?: string; proposed: number; kept: number; model?: string };
+export type AiJob = {
+  id: string;
+  sourceId: string;
+  userId: string;
+  status: 'running' | 'done';
+  createdAt: string;
+  finishedAt?: string;
+  endpointKeys: string[];
+  /** Per endpoint key; missing = still thinking. */
+  notes: Record<string, Note>;
+  drafts: ApiTestCaseInput[];
+};
+const TTL = 7 * 24 * 3600;
+const jobKey = (id: string) => `ai:job:${id}`;
+const listKey = (sourceId: string, userId: string) => `ai:jobs:${sourceId}:${userId}`;
+
 @Injectable()
 export class AiTestingService {
+  private readonly logger = new Logger(AiTestingService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
+    @Inject(REDIS) private readonly redis: IORedis,
   ) {}
+
+  /**
+   * Starts generation in the background and returns the job at once; drafts are kept 7 days for review.
+   * shortcut: runs in the API process, so an API restart drops a running job; move to the worker queue if that bites.
+   */
+  async start(user: AuthUser, sourceId: string, dto: z.infer<typeof edgeCasesSchema>) {
+    await this.loadSource(user, sourceId);
+    const job: AiJob = {
+      id: randomUUID(),
+      sourceId,
+      userId: user.id,
+      status: 'running',
+      createdAt: new Date().toISOString(),
+      endpointKeys: dto.endpointKeys,
+      notes: {},
+      drafts: [],
+    };
+    await this.save(job);
+    await this.redis.multi().lpush(listKey(sourceId, user.id), job.id).ltrim(listKey(sourceId, user.id), 0, 19).expire(listKey(sourceId, user.id), TTL).exec();
+    void this.run(user, job, dto.perEndpoint).catch((e) => this.logger.error(`AI job ${job.id} failed: ${(e as Error).message}`));
+    return job;
+  }
+
+  async jobs(user: AuthUser, sourceId: string) {
+    await this.loadSource(user, sourceId);
+    const ids = await this.redis.lrange(listKey(sourceId, user.id), 0, 19);
+    const jobs = await Promise.all(ids.map((id) => this.load(id)));
+    return jobs
+      .filter((j): j is AiJob => !!j)
+      .map(({ drafts, notes, ...j }) => ({ ...j, drafts: drafts.length, done: Object.keys(notes).length }));
+  }
+
+  async job(user: AuthUser, id: string) {
+    const j = await this.load(id);
+    if (!j || j.userId !== user.id) throw new NotFoundException('AI job not found');
+    return j;
+  }
+
+  async removeJob(user: AuthUser, id: string) {
+    const j = await this.job(user, id);
+    await this.redis.multi().del(jobKey(id)).lrem(listKey(j.sourceId, user.id), 0, id).exec();
+    return { ok: true };
+  }
+
+  private async load(id: string) {
+    const raw = await this.redis.get(jobKey(id));
+    return raw ? (JSON.parse(raw) as AiJob) : null;
+  }
+
+  private save(job: AiJob) {
+    return this.redis.set(jobKey(job.id), JSON.stringify(job), 'EX', TTL);
+  }
+
+  private async loadSource(user: AuthUser, sourceId: string) {
+    const s = await this.prisma.openApiSource.findFirst({ where: { id: sourceId, deletedAt: null } });
+    if (!s) throw new NotFoundException('API source not found');
+    // tests:write: generating costs AI credits, so viewers cannot trigger it.
+    await this.access.assertProject(user, s.projectId, 'tests:write');
+    return s;
+  }
+
+  private async run(user: AuthUser, job: AiJob, perEndpoint: number) {
+    const queue = [...job.endpointKeys];
+    // Two endpoints at a time: busy models rate-limit; saves are serialised by the single JS thread.
+    const worker = async () => {
+      for (let key = queue.shift(); key; key = queue.shift()) {
+        const r = await this.edgeCases(user, job.sourceId, { endpointKeys: [key], perEndpoint }).catch((e: Error) => ({
+          drafts: [],
+          notes: [{ endpoint: key!, error: e.message, proposed: 0, kept: 0 }],
+        }));
+        job.drafts.push(...r.drafts);
+        job.notes[key] = r.notes[0] ?? { endpoint: key, proposed: 0, kept: 0 };
+        await this.save(job);
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    job.status = 'done';
+    job.finishedAt = new Date().toISOString();
+    await this.save(job);
+    const failed = Object.values(job.notes).filter((n) => n.error).length;
+    await this.notifications.notify([job.userId], {
+      type: 'aiGenerated',
+      title: failed && !job.drafts.length ? 'AI edge cases failed' : 'AI edge cases ready',
+      message: `${job.drafts.length} draft test(s) for ${job.endpointKeys.length} endpoint(s)${failed ? `, ${failed} failed` : ''}. Review and save them.`,
+      link: `/openapi/${job.sourceId}?aiJob=${job.id}`,
+    });
+  }
 
   status() {
     return { configured: aiConfigured(), model: config.AI_MODEL, fallbackModel: config.AI_FALLBACK_API_KEY ? config.AI_FALLBACK_MODEL : null };
   }
 
   /** Asks the model for edge cases per endpoint and returns them as draft test cases (nothing is saved). */
-  async edgeCases(user: AuthUser, sourceId: string, dto: z.infer<typeof edgeCasesSchema>) {
-    const s = await this.prisma.openApiSource.findFirst({ where: { id: sourceId, deletedAt: null } });
-    if (!s) throw new NotFoundException('API source not found');
-    // tests:write: generating costs AI credits, so viewers cannot trigger it.
-    await this.access.assertProject(user, s.projectId, 'tests:write');
+  private async edgeCases(user: AuthUser, sourceId: string, dto: z.infer<typeof edgeCasesSchema>) {
+    const s = await this.loadSource(user, sourceId);
     const endpoints = (await this.prisma.apiEndpoint.findMany({
       where: { versionId: s.currentVersionId ?? '', key: { in: dto.endpointKeys } },
       orderBy: { order: 'asc' },
