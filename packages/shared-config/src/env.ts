@@ -28,6 +28,13 @@ export const apiEnvSchema = serverEnvSchema.extend({
   WORKER_OFFLINE_AFTER_SEC: z.coerce.number().default(45),
   /** HTTP proxy for server-side fetches of user-supplied URLs (OpenAPI import); the egress allowlist proxy in Docker. */
   OUTBOUND_PROXY: z.string().url().optional(),
+  /** AI test generation: OpenAI-compatible chat API (X-API-Key auth). Unset = the AI features are hidden. */
+  AI_BASE_URL: z.string().url().optional(),
+  AI_API_KEY: z.string().min(10).optional(),
+  AI_MODEL: z.string().default('glm-5.3'),
+  /** Used when AI_MODEL is out of capacity. Keys are per model on some providers, hence its own key. */
+  AI_FALLBACK_MODEL: z.string().optional(),
+  AI_FALLBACK_API_KEY: z.string().min(10).optional(),
   /** Browser-sessions service (recorder). */
   RECORDER_SERVICE_URL: z.string().url().default('http://localhost:3100'),
   RECORDER_SERVICE_TOKEN: z.string().min(16),

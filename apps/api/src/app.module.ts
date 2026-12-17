@@ -33,6 +33,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { PerformanceModule } from './modules/performance/performance.module';
 import { RecorderModule } from './modules/recorder/recorder.module';
 import { OpenApiModule } from './modules/openapi/openapi.module';
+import { AiTestingModule } from './modules/ai-testing/ai-testing.module';
 
 @Controller({ path: 'health', version: '1' })
 class HealthController {
@@ -75,6 +76,7 @@ class HealthController {
     PlaywrightModule,
     PostmanModule,
     OpenApiModule,
+    AiTestingModule,
     PerformanceModule,
     RecorderModule,
     TestSuitesModule,

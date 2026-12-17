@@ -26,8 +26,16 @@ import {
   type OaEndpoint,
   type SpecDiff,
 } from '@testhub/shared-types';
-import { FileCode } from 'lucide-react';
-import { ConfirmDialog, EmptyState, ErrorState, LoadingRows, NoProjectState, PageHeader } from '@/components/common';
+import { FileCode, Sparkles } from 'lucide-react';
+import { AiEdgeCasesDialog, useAiStatus } from '@/components/ai/AiEdgeCasesDialog';
+import {
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  LoadingRows,
+  NoProjectState,
+  PageHeader,
+} from '@/components/common';
 import { useT } from '@/lib/i18n';
 import { api, apiUrl } from '@/lib/api';
 import { useProjectCan } from '@/lib/auth';
@@ -578,7 +586,8 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
   const [filter, setFilter] = useState('');
   const [key, setKey] = useState('');
   const [build, setBuild] = useState<ApiTestCaseInput | null>(null);
-  const [dialog, setDialog] = useState<'generate' | 'sync' | 'run' | null>(null);
+  const [dialog, setDialog] = useState<'generate' | 'ai' | 'sync' | 'run' | null>(null);
+  const ai = useAiStatus();
   const [selected, setSelected] = useState<string[]>([]);
   const [envId, setEnvId] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -658,6 +667,11 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
             {canWrite && (
               <Button variant="outline" onClick={() => setDialog('generate')}>
                 Generate tests
+              </Button>
+            )}
+            {canWrite && ai.data?.configured && (
+              <Button variant="outline" onClick={() => setDialog('ai')}>
+                <Sparkles /> AI edge cases
               </Button>
             )}
             {can('executions:run') && (
@@ -830,6 +844,15 @@ function Explorer({ source, projectId }: { source: Source; projectId: string }) 
       {dialog === 'generate' && (
         <GenerateDialog source={source} endpoint={endpoint} close={() => setDialog(null)} onSaved={done} />
       )}
+      {dialog === 'ai' && (
+        <AiEdgeCasesDialog
+          sourceId={source.id}
+          endpoints={source.endpoints}
+          initial={endpoint?.key}
+          close={() => setDialog(null)}
+          onSaved={done}
+        />
+      )}
       {dialog === 'sync' && <SyncDialog source={source} close={() => setDialog(null)} onSaved={done} />}
       {dialog === 'run' && (
         <Dialog open onOpenChange={(open) => !open && setDialog(null)}>
@@ -929,14 +952,23 @@ export default function OpenApi() {
         title="Swagger / OpenAPI"
         actions={
           project &&
-          can('tests:write') && <Button onClick={() => setImporting(true)}>{t('Import specification')}</Button>
+          can('tests:write') && (
+            <Button onClick={() => setImporting(true)}>{t('Import specification')}</Button>
+          )
         }
       />
       <ConfirmDialog
         open={!!toDelete}
         onOpenChange={(open) => !open && setToDelete(null)}
         title={t('Delete specification?')}
-        description={toDelete && t('{0} and its {1} tests will be deleted. This cannot be undone.', toDelete.name, toDelete.testCaseCount)}
+        description={
+          toDelete &&
+          t(
+            '{0} and its {1} tests will be deleted. This cannot be undone.',
+            toDelete.name,
+            toDelete.testCaseCount,
+          )
+        }
         destructive
         confirmLabel={t('Delete')}
         loading={remove.isPending}
@@ -951,7 +983,11 @@ export default function OpenApi() {
             icon={FileCode}
             title={t('No API specifications yet')}
             description={t('Import a Swagger or OpenAPI spec to generate API tests.')}
-            action={can('tests:write') && <Button onClick={() => setImporting(true)}>{t('Import specification')}</Button>}
+            action={
+              can('tests:write') && (
+                <Button onClick={() => setImporting(true)}>{t('Import specification')}</Button>
+              )
+            }
           />
         )}
         {list.data?.map((row) => (
