@@ -23,7 +23,8 @@ export type NotificationType =
   | 'scheduleFailed'
   | 'workerOffline'
   | 'executionTimeout'
-  | 'testFileUpdated';
+  | 'testFileUpdated'
+  | 'aiGenerated';
 
 export const DEFAULT_PREFS: Record<NotificationType, boolean> = {
   executionCompleted: true,
@@ -32,4 +33,5 @@ export const DEFAULT_PREFS: Record<NotificationType, boolean> = {
   workerOffline: true,
   executionTimeout: true,
   testFileUpdated: true,
+  aiGenerated: true,
 };

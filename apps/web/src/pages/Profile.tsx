@@ -15,6 +15,7 @@ const PREFS: [string, string][] = [
   ['scheduleFailed', 'A scheduled run failed (schedule owner and project managers)'],
   ['workerOffline', 'A worker went offline (admins)'],
   ['testFileUpdated', 'Someone changed a test file I own'],
+  ['aiGenerated', 'My AI test generation finished'],
 ];
 const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,128}$/;
 
@@ -37,7 +38,7 @@ export default function Profile() {
   const [cur, setCur] = useState('');
   const [next, setNext] = useState('');
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: () => api.get<Session[]>('/auth/sessions') });
-  const prefs = { executionCompleted: true, executionFailed: true, scheduleFailed: true, workerOffline: true, executionTimeout: true, testFileUpdated: true, ...(me?.notificationPrefs ?? {}) };
+  const prefs = { executionCompleted: true, executionFailed: true, scheduleFailed: true, workerOffline: true, executionTimeout: true, testFileUpdated: true, aiGenerated: true, ...(me?.notificationPrefs ?? {}) };
 
   const update = useMutation({
     mutationFn: (body: Partial<{ name: string; notificationPrefs: Record<string, boolean> }>) => api.patch<Me>('/auth/me', body),

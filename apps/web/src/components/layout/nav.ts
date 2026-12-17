@@ -18,6 +18,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  Sparkles,
   Users,
   Variable,
   Webhook,
@@ -32,6 +33,8 @@ export interface NavItem {
   /** global permission needed to see the entry */
   permission?: string;
   shortcut?: string;
+  /** small tag next to the label, e.g. AI */
+  badge?: string;
 }
 
 /** Groups follow the QA workflow: build tests, run them, analyse results, manage the platform. Labels are i18n keys. */
@@ -46,6 +49,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { label: 'Playwright Tests', to: '/tests', icon: FlaskConical, shortcut: 'g t' },
       { label: 'Postman Collections', to: '/postman', icon: Webhook, shortcut: 'g a' },
       { label: 'Swagger / OpenAPI', to: '/openapi', icon: FileCode },
+      { label: 'AI Test Studio', to: '/ai-tests', icon: Sparkles, permission: 'tests:write', badge: 'AI' },
       { label: 'Performance', to: '/performance', icon: Gauge },
       { label: 'Recorder', to: '/recorder', icon: Video, permission: 'tests:write' },
       { label: 'Test Data', to: '/test-data', icon: Database },
@@ -92,12 +96,16 @@ export function useNavAllowed() {
   const { can } = useAuth();
   const { project } = useCurrentProject();
   const projectCan = useProjectCan(useProject(project?.id).data?.myPermissions);
-  return (permission?: string) => !permission || (PROJECT_SCOPED_PERMISSIONS.includes(permission) ? projectCan(permission) : can(permission));
+  return (permission?: string) =>
+    !permission ||
+    (PROJECT_SCOPED_PERMISSIONS.includes(permission) ? projectCan(permission) : can(permission));
 }
 
 export function titleFor(pathname: string) {
   const exact = ALL_NAV.find((n) => n.to === pathname);
   if (exact) return exact.label;
-  const prefix = [...ALL_NAV].sort((a, b) => b.to.length - a.to.length).find((n) => n.to !== '/' && pathname.startsWith(n.to));
+  const prefix = [...ALL_NAV]
+    .sort((a, b) => b.to.length - a.to.length)
+    .find((n) => n.to !== '/' && pathname.startsWith(n.to));
   return prefix?.label ?? '';
 }

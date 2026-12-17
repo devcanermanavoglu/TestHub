@@ -19,7 +19,7 @@ const PUBLIC_USER = {
   role: { select: { id: true, key: true, name: true } },
 } satisfies Prisma.UserSelect;
 
-const NOTIFICATION_KEYS = ['executionCompleted', 'executionFailed', 'scheduleFailed', 'workerOffline', 'executionTimeout', 'testFileUpdated'];
+const NOTIFICATION_KEYS = ['executionCompleted', 'executionFailed', 'scheduleFailed', 'workerOffline', 'executionTimeout', 'testFileUpdated', 'aiGenerated'];
 
 @Injectable()
 export class UsersService {

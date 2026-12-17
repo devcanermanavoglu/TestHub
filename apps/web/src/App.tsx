@@ -7,6 +7,7 @@ import { useT } from './lib/i18n';
 import { LoginPage } from './pages/Login';
 
 const OpenApi = lazy(() => import('./pages/OpenApi'));
+const AiTests = lazy(() => import('./pages/AiTests'));
 const TestData = lazy(() => import('./pages/TestData'));
 const Performance = lazy(() => import('./pages/Performance'));
 const Recorder = lazy(() => import('./pages/Recorder'));
@@ -71,6 +72,7 @@ export function App() {
             <Route path="tests" element={<TestExplorer />} />
             <Route path="postman" element={<PostmanExplorer />} />
             <Route path="openapi/:id?" element={<OpenApi />} />
+            <Route path="ai-tests" element={<AiTests />} />
             <Route path="test-data" element={<TestData />} />
             <Route path="performance/:id?" element={<Performance />} />
             <Route path="recorder/:id?" element={<Recorder />} />
