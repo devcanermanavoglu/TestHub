@@ -1,5 +1,4 @@
 import { writeFile, access } from 'node:fs/promises';
-import { createHmac } from 'node:crypto';
 import { join } from 'node:path';
 import { maskDeep, maskSecrets, PlaywrightPlan, type ExecutionStatus } from '@testhub/shared-types';
 import { Prisma } from '@testhub/database';
@@ -10,7 +9,7 @@ import { EVENT_PREFIX } from '../progress';
 import { saveArtifact } from './artifacts';
 import { playwrightOptions, wrapperConfig } from './playwright-config';
 import type { RunContext, RunOutcome } from './types';
-import { sandboxEnv } from './sandbox-env';
+import { projectEgress, sandboxEnv } from './sandbox-env';
 
 interface PwError {
   message: string;
@@ -99,24 +98,8 @@ export async function runPlaywright(ctx: RunContext): Promise<RunOutcome> {
   let proxy: Parameters<typeof playwrightOptions>[0]['proxy'] = env.HTTP_PROXY
     ? { server: env.HTTP_PROXY, bypass: env.NO_PROXY ?? '' }
     : undefined;
-  const token = process.env.RECORDER_SERVICE_TOKEN;
-  const sandboxProxy = process.env.SANDBOX_EGRESS_PROXY;
-  if (token && sandboxProxy) {
-    const scoped = new URL(sandboxProxy);
-    if (scoped.hostname === 'egress-proxy' && scoped.port === '3128') {
-      const project = await prisma.project.findUniqueOrThrow({ where: { id: ex.projectId }, select: { allowedHosts: true } });
-      const hosts = project.allowedHosts.filter((host) => host.length <= 253).map((host) => host.toLowerCase());
-      if (hosts.length) {
-        const expires = Date.now() + c.executionTimeoutMs + 60_000;
-        const payload = Buffer.from(JSON.stringify({ expires, hosts })).toString('base64url');
-        const signature = createHmac('sha256', token).update(`playwright-egress:${payload}`).digest('hex');
-        const password = `${payload}.${signature}`;
-        ctx.secrets.push(password);
-        scoped.port = '3129';
-        proxy = { server: scoped.origin, bypass: env.NO_PROXY ?? '', username: 'testhub-playwright', password };
-      }
-    }
-  }
+  const egress = await projectEgress(ex.projectId, c.executionTimeoutMs + 60_000, ctx.secrets);
+  if (egress) proxy = { ...egress, bypass: env.NO_PROXY ?? '' };
 
   sink.system(`Preparing workspace — repository revision ${plan.repoRevision}`);
   const { files } = await preparePlaywrightWorkspace(

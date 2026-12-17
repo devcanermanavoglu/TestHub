@@ -5,7 +5,7 @@ import { prisma } from '../context';
 import { publish } from '../log-sink';
 import { runSandbox } from '../runner-client';
 import { createWorkspace } from '../workspace';
-import { sandboxEnv } from './sandbox-env';
+import { projectSandboxEnv } from './sandbox-env';
 import type { RunContext, RunOutcome } from './types';
 
 type Sample = {
@@ -150,7 +150,8 @@ export async function runK6({ execution, vars, secrets, sink, cancelled }: RunCo
       '-c',
       'k6 run --quiet --rps "$TH_RPS" --out json=/dev/stdout --console-output=/tmp/k6-console.log /work/test.js; status=$?; if [ -f /tmp/testhub-summary.json ]; then printf "\\nTH_SUMMARY "; cat /tmp/testhub-summary.json; printf "\\n"; fi; exit "$status"',
     ],
-    env: { ...sandboxEnv({}), TH_RPS: String(limits.maxRps), K6_NO_USAGE_REPORT: 'true' },
+    // 2h: the longest grant the egress proxy accepts.
+    env: { ...(await projectSandboxEnv({}, execution.projectId, 7_200_000, secrets)), TH_RPS: String(limits.maxRps), K6_NO_USAGE_REPORT: 'true' },
     onLine(line, stream) {
       if (line.startsWith('TH_SUMMARY ')) {
         summary = JSON.parse(line.slice(11)) as Summary;

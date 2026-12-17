@@ -6,7 +6,7 @@ import { cipher, prisma, storage } from '../context';
 import { InfrastructureError, runSandbox } from '../runner-client';
 import { createWorkspace, readWorkspaceJson } from '../workspace';
 import { EVENT_PREFIX } from '../progress';
-import { sandboxEnv } from './sandbox-env';
+import { projectSandboxEnv } from './sandbox-env';
 import type { RunContext, RunOutcome } from './types';
 
 interface NmItem {
@@ -63,7 +63,8 @@ export async function runPostman(ctx: RunContext): Promise<RunOutcome> {
     runId: ex.id,
     image: 'newman',
     command: ['node', '/opt/runner/run-newman.cjs'],
-    env: sandboxEnv({}), // variables travel in environment.json, not the process env
+    // Variables travel in environment.json, not the process env.
+    env: await projectSandboxEnv({}, ex.projectId, c.executionTimeoutMs + 60_000, ctx.secrets),
     timeoutSec: Math.ceil(c.executionTimeoutMs / 1000) + 30,
     onLine: (line, stream) => {
       if (line.startsWith(EVENT_PREFIX)) {
