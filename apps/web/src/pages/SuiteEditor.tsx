@@ -307,13 +307,14 @@ function StepRow({
 }
 
 /**
- * Click-and-drag selection over a checkbox list: pressing on a row sets it (checked ↔ unchecked) and every row
- * the pointer passes over while the button is held gets the same value. Keyboard toggling is unchanged.
+ * Click-and-drag selection over a checkbox list. Pressing a row sets it (checked ↔ unchecked); dragging applies
+ * that value to every row between the pressed row and the one under the pointer, so moving back shrinks the
+ * range and restores the rows it leaves. Keyboard toggling is unchanged.
  */
-function useDragSelect(selected: Set<string>, setSelected: (f: (s: Set<string>) => Set<string>) => void) {
-  const paint = useRef<boolean | null>(null);
+function useDragSelect(ids: string[], selected: Set<string>, setSelected: (s: Set<string>) => void) {
+  const drag = useRef<{ anchor: number; on: boolean; base: Set<string> } | null>(null);
   useEffect(() => {
-    const stop = () => (paint.current = null);
+    const stop = () => (drag.current = null);
     window.addEventListener('pointerup', stop);
     window.addEventListener('pointercancel', stop);
     return () => {
@@ -321,23 +322,25 @@ function useDragSelect(selected: Set<string>, setSelected: (f: (s: Set<string>) 
       window.removeEventListener('pointercancel', stop);
     };
   }, []);
-  const apply = (id: string, on: boolean) =>
-    setSelected((s) => {
-      const n = new Set(s);
-      if (on) n.add(id);
-      else n.delete(id);
-      return n;
-    });
+  const paintTo = (index: number) => {
+    const d = drag.current;
+    if (!d) return;
+    const n = new Set(d.base);
+    for (let k = Math.min(d.anchor, index); k <= Math.max(d.anchor, index); k++) {
+      if (d.on) n.add(ids[k]!);
+      else n.delete(ids[k]!);
+    }
+    setSelected(n);
+  };
   return (id: string) => ({
     onPointerDown: (e: React.PointerEvent) => {
       if (e.button !== 0) return;
       e.preventDefault(); // no text selection while painting
-      paint.current = !selected.has(id);
-      apply(id, paint.current);
+      const anchor = ids.indexOf(id);
+      drag.current = { anchor, on: !selected.has(id), base: new Set(selected) };
+      paintTo(anchor);
     },
-    onPointerEnter: () => {
-      if (paint.current !== null) apply(id, paint.current);
-    },
+    onPointerEnter: () => paintTo(ids.indexOf(id)),
     // The pointerdown already toggled: stop the mouse click from toggling back (keyboard clicks have detail 0).
     onClickCapture: (e: React.MouseEvent) => {
       if (e.detail > 0) e.preventDefault();
@@ -409,8 +412,12 @@ function AddStep({
     };
   };
   const step = build();
-  const dragFile = useDragSelect(fileIds, setFileIds);
-  const dragItem = useDragSelect(itemIds, setItemIds);
+  const dragFile = useDragSelect(
+    tree.data?.files.filter((f) => f.isTest).map((f) => f.id) ?? [],
+    fileIds,
+    setFileIds,
+  );
+  const dragItem = useDragSelect(col.data?.items.map((i) => i.itemId) ?? [], itemIds, setItemIds);
   const toggle = (set: Set<string>, id: string, on: boolean) => {
     const n = new Set(set);
     if (on) n.add(id);
