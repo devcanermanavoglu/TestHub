@@ -22,6 +22,8 @@ export const runConfigSchema = z.object({
   dataFileId: z.string().uuid().optional(),
   requestTimeoutMs: z.number().int().min(100).max(300_000).default(30_000),
   bail: z.boolean().default(false),
+  /** Newman: write pm.environment.set(...) values back to the run's environment (manual runs by environment managers only). */
+  persistEnvironment: z.boolean().default(false),
 });
 export type RunConfig = z.infer<typeof runConfigSchema>;
 

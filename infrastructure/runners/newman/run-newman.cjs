@@ -107,9 +107,15 @@ newman
   })
   .on('done', (err, summary) => {
     const failures = summary && summary.run ? summary.run.failures.length : 0;
+    // Variables the scripts changed via pm.environment.set/unset, so the worker can save them back.
+    const before = Object.fromEntries(environment.values.map((v) => [v.key, v.value]));
+    const after = summary && summary.environment ? summary.environment.toObject() : {};
+    const envChanges = Object.entries(after)
+      .filter(([k, v]) => v !== undefined && v !== null && String(v) !== before[k])
+      .map(([key, value]) => ({ key, value: typeof value === 'object' ? JSON.stringify(value) : String(value) }));
     fs.writeFileSync(
       '.testhub/results.json',
-      JSON.stringify({ status: err ? 'error' : failures ? 'failed' : 'passed', error: err ? err.message : null, items: results, console: consoleLines.slice(0, 2000) }),
+      JSON.stringify({ status: err ? 'error' : failures ? 'failed' : 'passed', error: err ? err.message : null, items: results, envChanges, console: consoleLines.slice(0, 2000) }),
     );
     emit({ type: 'end', status: err ? 'error' : failures ? 'failed' : 'passed' });
     process.exit(err ? 2 : failures ? 1 : 0);

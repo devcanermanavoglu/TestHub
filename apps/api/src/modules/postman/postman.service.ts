@@ -10,6 +10,7 @@ import {
   PmCollection,
   PmItem,
   PostmanFormatError,
+  unmaskDeep,
 } from '@testhub/shared-types';
 import { PrismaService } from '../../common/infra/prisma.service';
 import { AccessService } from '../../common/infra/access.service';
@@ -157,7 +158,68 @@ export class PostmanService {
     const it = find(col.item);
     if (!it) throw new NotFoundException('Item not found');
     const { item: _children, ...rest } = it;
-    return maskDeep(rest);
+    return maskDeep({ ...rest, collectionVariables: col.variable ?? [] });
+  }
+
+  /** Saves an edited request (url, headers, body, scripts) as a new collection version; masked secrets keep their stored value. */
+  async updateItem(user: AuthUser, id: string, itemId: string, edit: { method: string; url: string; headers: { key: string; value: string; disabled?: boolean }[]; body: string; prerequest: string; test: string }) {
+    const c = await this.collection(user, id, 'tests:write');
+    const v = await this.prisma.postmanCollectionVersion.findUniqueOrThrow({ where: { id: c.currentVersionId! } });
+    const col = JSON.parse((await this.storage.get(v.storageKey)).toString('utf8')) as PmCollection;
+    const find = (items: PmItem[]): PmItem | null => {
+      for (const it of items) {
+        if (it.id === itemId) return it;
+        const f = it.item ? find(it.item) : null;
+        if (f) return f;
+      }
+      return null;
+    };
+    const it = find(col.item);
+    if (!it || it.item) throw new NotFoundException('Request not found');
+    const prev = (typeof it.request === 'object' ? it.request : { url: it.request }) as Record<string, any>;
+    const prevBody = prev.body?.raw ?? '';
+    const e = unmaskDeep(edit, { headers: prev.header ?? [], body: prevBody });
+    const body = e.body.trim()
+      ? { ...(prev.body?.mode === 'raw' ? prev.body : {}), mode: 'raw', raw: e.body, options: prev.body?.options ?? (/^\s*[[{]/.test(e.body) ? { raw: { language: 'json' } } : undefined) }
+      : undefined;
+    it.request = { ...prev, method: e.method.toUpperCase(), url: e.url, header: e.headers.filter((h) => h.key.trim()), body } as PmItem['request'];
+    const script = (listen: string, src: string) => {
+      const rest = (it.event ?? []).filter((x) => x.listen !== listen);
+      it.event = src.trim() ? [...rest, { listen, script: { type: 'text/javascript', exec: src.split('\n') } }] : rest;
+    };
+    script('prerequest', e.prerequest);
+    script('test', e.test);
+    const result = await this.storeCollection(user, c.projectId, col, id, { skipIfUnchanged: true });
+    await this.audit.log(user, 'postman.request_edited', 'PostmanCollection', id, { projectId: c.projectId, metadata: { itemId, version: result.version } });
+    return result;
+  }
+
+  /** Reorders the children of one folder (or the collection root) and saves a new version. */
+  async reorder(user: AuthUser, id: string, parentItemId: string | null, itemIds: string[]) {
+    const c = await this.collection(user, id, 'tests:write');
+    const v = await this.prisma.postmanCollectionVersion.findUniqueOrThrow({ where: { id: c.currentVersionId! } });
+    const col = JSON.parse((await this.storage.get(v.storageKey)).toString('utf8')) as PmCollection;
+    const find = (items: PmItem[]): PmItem | null => {
+      for (const it of items) {
+        if (it.id === parentItemId) return it;
+        const f = it.item ? find(it.item) : null;
+        if (f) return f;
+      }
+      return null;
+    };
+    const parent = parentItemId ? find(col.item) : null;
+    const list = parentItemId ? parent?.item : col.item;
+    if (!list) throw new NotFoundException('Folder not found');
+    const byId = new Map(list.map((x) => [x.id, x]));
+    if (itemIds.length !== list.length || new Set(itemIds).size !== list.length || itemIds.some((x) => !byId.has(x))) {
+      throw new BadRequestException('itemIds must list every item of that folder exactly once');
+    }
+    const ordered = itemIds.map((x) => byId.get(x)!);
+    if (parent) parent.item = ordered;
+    else col.item = ordered;
+    const result = await this.storeCollection(user, c.projectId, col, id, { skipIfUnchanged: true });
+    await this.audit.log(user, 'postman.collection_reordered', 'PostmanCollection', id, { projectId: c.projectId, metadata: { parentItemId, version: result.version } });
+    return result;
   }
 
   async versions(user: AuthUser, id: string) {

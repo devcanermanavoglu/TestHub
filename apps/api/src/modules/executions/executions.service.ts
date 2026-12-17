@@ -77,6 +77,7 @@ export class ExecutionsService {
     }
     const env = await this.environment(user, projectId, environmentId, input.confirmProtected, perms);
     const config = runConfigSchema.parse(input.config ?? {});
+    if (config.persistEnvironment && !(env && trigger.type === 'MANUAL' && perms?.has('environments:manage'))) config.persistEnvironment = false;
     const base = {
       projectId,
       triggerType: trigger.type,

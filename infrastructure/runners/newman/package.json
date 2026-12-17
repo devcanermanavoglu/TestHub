@@ -1,5 +1,6 @@
 {
   "name": "testhub-newman-runtime",
   "private": true,
-  "dependencies": { "newman": "6.2.3" }
+  "dependencies": { "newman": "6.2.3" },
+  "overrides": { "object-hash": "3.0.0" }
 }

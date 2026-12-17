@@ -22,7 +22,7 @@ import {
 } from '@testhub/ui';
 import type { ExecutionTarget, RunConfig } from '@testhub/shared-types';
 import { api, ApiError } from '@/lib/api';
-import { useEnvironments } from '@/lib/queries';
+import { useEnvironments, useProject } from '@/lib/queries';
 import type { CollectionDetail, ExecutionRow } from '@/lib/types';
 import { ConfirmDialog } from '../common';
 
@@ -95,10 +95,16 @@ export function RunDialog({ open, onOpenChange, projectId, target, title, onStar
     iterations: 1,
     requestTimeoutMs: 30_000,
     bail: false,
+    persistEnvironment: false,
     ...saved,
   }));
   const [confirming, setConfirming] = useState(false);
   const set = <K extends keyof RunConfig>(k: K, v: RunConfig[K]) => setC((p) => ({ ...p, [k]: v }));
+  // Prefill Base URL override with the project's default URL when empty.
+  const projectBaseUrl = useProject(projectId).data?.baseUrl;
+  useEffect(() => {
+    if (open && projectBaseUrl) setC((p) => (p.baseUrl ? p : { ...p, baseUrl: projectBaseUrl }));
+  }, [open, projectBaseUrl]);
 
   useEffect(() => {
     if (!open || envId || !envs.data?.length) return;

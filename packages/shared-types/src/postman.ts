@@ -2,7 +2,7 @@
 /** Minimal Postman Collection v2.1 shapes (only what we touch). */
 export interface PmEvent {
   listen: 'prerequest' | 'test' | string;
-  script?: { exec?: string[] | string };
+  script?: { type?: string; exec?: string[] | string };
 }
 export interface PmItem {
   id?: string;
@@ -15,7 +15,7 @@ export interface PmItem {
 export interface PmRequest {
   method?: string;
   url?: string | { raw?: string; [k: string]: unknown };
-  header?: { key: string; value: string }[];
+  header?: { key: string; value: string; disabled?: boolean }[];
   body?: { mode?: string; raw?: string; [k: string]: unknown };
   [k: string]: unknown;
 }

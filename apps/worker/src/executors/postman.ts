@@ -1,8 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { maskDeep, maskSecrets, pruneCollection, PmCollection, PostmanPlan } from '@testhub/shared-types';
+import { isSensitiveKey, maskDeep, maskSecrets, pruneCollection, PmCollection, PostmanPlan } from '@testhub/shared-types';
 import { Prisma } from '@testhub/database';
-import { prisma, storage } from '../context';
+import { cipher, prisma, storage } from '../context';
 import { InfrastructureError, runSandbox } from '../runner-client';
 import { createWorkspace, readWorkspaceJson } from '../workspace';
 import { EVENT_PREFIX } from '../progress';
@@ -25,6 +25,7 @@ interface NmResults {
   status: string;
   error: string | null;
   items: NmItem[];
+  envChanges?: { key: string; value: string }[];
 }
 
 export async function runPostman(ctx: RunContext): Promise<RunOutcome> {
@@ -79,6 +80,7 @@ export async function runPostman(ctx: RunContext): Promise<RunOutcome> {
   await ctx.progress.flush();
   const results = await readWorkspaceJson<NmResults>(ex.id, '.testhub/results.json');
   if (results) await persist(ctx, results);
+  if (results?.envChanges?.length && c.persistEnvironment && ex.environmentId) await saveEnvChanges(ctx, ex.environmentId, results.envChanges);
 
   if (ctx.cancelled() || exit.killed) return { status: 'CANCELLED', category: 'CANCELLED', message: 'Cancelled by user' };
   if (exit.timedOut) return { status: 'TIMEOUT', category: 'TIMEOUT', message: `Execution exceeded ${c.executionTimeoutMs / 1000}s` };
@@ -87,6 +89,22 @@ export async function runPostman(ctx: RunContext): Promise<RunOutcome> {
   if (results.items.some((i) => i.status === 'failed')) return { status: 'FAILED', category: 'ASSERTION' };
   if (results.items.length === 0) return { status: 'ERROR', category: 'TEST_CODE', message: 'No requests were executed' };
   return { status: 'PASSED' };
+}
+
+/** Saves variables set by scripts back to the environment; existing secrets stay secret, new sensitive-looking keys become secret. */
+async function saveEnvChanges(ctx: RunContext, environmentId: string, changes: { key: string; value: string }[]) {
+  const valid = changes.filter((x) => /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(x.key) && x.value.length <= 20000);
+  const existing = new Map((await prisma.environmentVariable.findMany({ where: { environmentId, key: { in: valid.map((x) => x.key) } } })).map((v) => [v.key, v]));
+  for (const { key, value } of valid) {
+    const isSecret = existing.get(key)?.isSecret ?? isSensitiveKey(key);
+    const data = { value: isSecret ? null : value, encryptedValue: isSecret ? cipher.encrypt(value) : null, isSecret, updatedById: ctx.execution.triggeredById };
+    await prisma.environmentVariable.upsert({
+      where: { environmentId_key: { environmentId, key } },
+      create: { environmentId, key, createdById: ctx.execution.triggeredById, ...data },
+      update: data,
+    });
+  }
+  ctx.sink.system(`Saved ${valid.length} variable(s) to environment: ${valid.map((x) => x.key).join(', ')}`);
 }
 
 async function persist(ctx: RunContext, r: NmResults) {

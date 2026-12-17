@@ -45,3 +45,35 @@ export function maskDeep<T>(value: T, secrets: readonly string[] = []): T {
   };
   return walk(value) as T;
 }
+
+/**
+ * Inverse of maskDeep for edits: wherever `incoming` still holds MASK, put back the value from `original`
+ * at the same place, so saving a masked form never overwrites a secret with the mask.
+ * Arrays of `{ key }` objects (Postman headers) are matched by key, other arrays by index.
+ */
+export function unmaskDeep<T>(incoming: T, original: unknown): T {
+  const walk = (v: unknown, o: unknown): unknown => {
+    if (v === MASK) return typeof o === 'string' ? o : v;
+    if (typeof v === 'string') {
+      if (!v.includes(MASK) || typeof o !== 'string' || !/^\s*[[{]/.test(v)) return v;
+      try {
+        return JSON.stringify(walk(JSON.parse(v), JSON.parse(o)), null, /\n/.test(v) ? 2 : undefined);
+      } catch {
+        return v;
+      }
+    }
+    if (Array.isArray(v)) {
+      const oa = Array.isArray(o) ? o : [];
+      return v.map((x, i) => {
+        const k = x && typeof x === 'object' && 'key' in x ? (x as { key: unknown }).key : undefined;
+        return walk(x, k !== undefined ? oa.find((y) => y && typeof y === 'object' && (y as { key?: unknown }).key === k) : oa[i]);
+      });
+    }
+    if (v && typeof v === 'object') {
+      const oo = o && typeof o === 'object' ? (o as Record<string, unknown>) : {};
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, oo[k])]));
+    }
+    return v;
+  };
+  return walk(incoming, original) as T;
+}
